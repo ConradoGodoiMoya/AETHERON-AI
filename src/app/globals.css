@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  background: #08090c;
+  color: #e4e4e7;
+}
+
+body {
+  background-image:
+    radial-gradient(1200px 600px at 50% -10%, rgba(139, 92, 246, 0.12), transparent 60%),
+    radial-gradient(800px 500px at 100% 100%, rgba(30, 27, 75, 0.45), transparent 60%);
+  background-attachment: fixed;
+}
+
+/* Fine tech grid behind everything */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(139, 92, 246, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 92, 246, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+}
+
+@layer components {
+  /* Glass panel: frosted card with luminous rim and top reflection */
+  .glass {
+    @apply relative rounded-2xl border border-rim/80 bg-panel/70 shadow-glow backdrop-blur-xl;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 38%);
+  }
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(120deg, rgba(167, 139, 250, 0.12), transparent 30%, transparent 70%, rgba(139, 92, 246, 0.08));
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    padding: 1px;
+  }
+
+  .field {
+    @apply w-full rounded-lg border border-rim bg-void/70 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600
+      outline-none transition focus:border-aether-500/70 focus:ring-2 focus:ring-aether-500/20;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-aether-500 px-3 py-2 text-sm font-medium text-white
+      shadow-glow transition hover:bg-aether-600 hover:shadow-glow-strong disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-rim px-2.5 py-1.5 text-xs text-zinc-400
+      transition hover:border-aether-500/50 hover:text-zinc-100;
+  }
+}
+
+/* Pulsing amber halo that draws attention to the Robotics division tab */
+@keyframes robotics-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.35), 0 0 12px -4px rgba(251, 191, 36, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0), 0 0 20px -2px rgba(251, 191, 36, 0.75);
+  }
+}
+.robotics-glow {
+  animation: robotics-pulse 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .robotics-glow {
+    animation: none;
+  }
+}
+
+/* Slim scrollbars */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #2e1065 transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #2e1065;
+  border-radius: 9999px;
+}
