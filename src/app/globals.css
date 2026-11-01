@@ -103,3 +103,28 @@ body::before {
   background: #2e1065;
   border-radius: 9999px;
 }
+
+/* Robotics bench: animated dashes on faulty wires and the critical-alert flash. */
+@keyframes dash {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes critical-flash {
+  0%,
+  100% {
+    background-color: rgba(127, 29, 29, 0.55);
+  }
+  50% {
+    background-color: rgba(220, 38, 38, 0.35);
+  }
+}
+.critical-flash {
+  animation: critical-flash 0.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .critical-flash {
+    animation: none;
+    background-color: rgba(127, 29, 29, 0.55);
+  }
+}

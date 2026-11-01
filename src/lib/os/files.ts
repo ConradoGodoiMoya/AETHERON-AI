@@ -31,6 +31,15 @@ const LANGUAGE_BY_EXT: Record<string, string> = {
   html: "html",
   md: "markdown",
   mjs: "javascript",
+  cpp: "cpp",
+  h: "cpp",
+  hpp: "cpp",
+  ini: "ini",
+  py: "python",
+  xml: "xml",
+  yaml: "yaml",
+  cfg: "ini",
+  prisma: "prisma",
 };
 
 export function languageFor(path: string): string {

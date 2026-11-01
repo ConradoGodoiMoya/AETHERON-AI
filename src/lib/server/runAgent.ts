@@ -1,10 +1,11 @@
 import "server-only";
 import type OpenAI from "openai";
+import type { Stream } from "openai/streaming";
 import type { AgentConfig, AgentStreamEvent, TraceEntry } from "@/lib/agent/types";
 import { buildSystemPrompt } from "@/lib/agent/prompt";
 import { getOpenAI } from "./clients";
 import { hasOpenAI } from "./env";
-import { MAX_COMPLETION_TOKENS, routeTask } from "./model-router";
+import { fallbackChain, isFallbackError, MAX_COMPLETION_TOKENS, routeTask } from "./model-router";
 import { executeTool, TOOL_SCHEMAS, type ToolContext } from "./tools";
 
 type Turn = { role: "user" | "assistant"; content: string };
@@ -81,24 +82,44 @@ async function* streamEngine(config: AgentConfig, history: Turn[], ctx: RunConte
   yield { type: "route", tier: route.tier, engine: route.engine, reason: route.reason };
   yield {
     type: "trace",
-    entry: { kind: "system", title: `Processando via Engine ${route.engine}`, detail: `${route.reason} · temperatura ${config.identity.temperature} · ${tools.length} ferramenta(s)` },
+    entry: {
+      kind: "system",
+      title: `Processando via Engine ${route.engine}`,
+      detail: `${route.reason} · temperatura ${config.identity.temperature} · top-p ${config.identity.topP ?? 1} · ${tools.length} ferramenta(s)`,
+    },
   };
+
+  // Fallback strategy: if the routed engine is unavailable before the response starts, the turn
+  // moves down the chain (deep → standard → realtime) and stays there for the remaining rounds.
+  const chain = fallbackChain(route);
+  let engineIndex = 0;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     yield { type: "status", status: "thinking" };
 
-    const stream = await client.chat.completions.create(
-      {
-        model: route.model,
-        temperature: config.identity.temperature,
-        max_completion_tokens: Math.min(config.safety.maxOutputTokens, MAX_COMPLETION_TOKENS),
-        messages,
-        ...(tools.length > 0 ? { tools, tool_choice: "auto" as const } : {}),
-        stream: true,
-        stream_options: { include_usage: true },
-      },
-      { signal: ctx.signal },
-    );
+    let stream: Stream<OpenAI.Chat.Completions.ChatCompletionChunk>;
+    for (;;) {
+      try {
+        stream = await client.chat.completions.create(
+          {
+            model: chain[engineIndex].model,
+            temperature: config.identity.temperature,
+            top_p: config.identity.topP ?? 1,
+            max_completion_tokens: Math.min(config.safety.maxOutputTokens, MAX_COMPLETION_TOKENS),
+            messages,
+            ...(tools.length > 0 ? { tools, tool_choice: "auto" as const } : {}),
+            stream: true,
+            stream_options: { include_usage: true },
+          },
+          { signal: ctx.signal },
+        );
+        break;
+      } catch (err) {
+        if (engineIndex >= chain.length - 1 || !isFallbackError(err)) throw err;
+        engineIndex++;
+        yield { type: "trace", entry: { kind: "system", title: `Fallback para Engine ${chain[engineIndex].engine}`, detail: "engine anterior indisponível" } };
+      }
+    }
 
     const calls = new Map<number, PendingCall>();
     let roundText = "";

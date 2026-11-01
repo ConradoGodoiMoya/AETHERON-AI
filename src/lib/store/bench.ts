@@ -1,0 +1,144 @@
+"use client";
+
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import type { Hazard, PinRef, PlacedPart, Wire } from "@/lib/robotics/types";
+
+/**
+ * Estado da Bancada de Robótica: peças, fios, seleção e o ciclo de vida de um incidente elétrico
+ *   idle → countdown (curto grave, 10 s) → fire (componentes queimando) → extinguished → idle
+ * Um curto resolvido durante a contagem volta para idle sem queimar nada.
+ */
+
+export type HazardPhase = "idle" | "countdown" | "fire" | "extinguished";
+
+export interface Fire {
+  uid: string;
+  x: number;
+  y: number;
+  /** 1 = fully burning, 0 = out. */
+  intensity: number;
+}
+
+export interface Toast {
+  id: string;
+  title: string;
+  message: string;
+  tone: "warn" | "ok";
+}
+
+interface BenchState {
+  parts: PlacedPart[];
+  wires: Wire[];
+  selected: { type: "part" | "wire"; id: string } | null;
+  wireColor: string;
+  muted: boolean;
+
+  phase: HazardPhase;
+  countdown: number;
+  incident: Hazard | null;
+  fires: Fire[];
+  toasts: Toast[];
+
+  addPart: (defId: string, x: number, y: number) => string;
+  movePart: (uid: string, x: number, y: number) => void;
+  addWire: (from: PinRef, to: PinRef, color: string) => void;
+  select: (selection: BenchState["selected"]) => void;
+  removeSelected: () => void;
+  setWireColor: (color: string) => void;
+  setMuted: (muted: boolean) => void;
+  clear: () => void;
+  loadDemo: (parts: PlacedPart[], wires: Wire[]) => void;
+
+  startCountdown: (incident: Hazard) => void;
+  tick: () => void;
+  abortCountdown: () => void;
+  ignite: (fires: Fire[]) => void;
+  spray: (x: number, y: number, dt: number) => number;
+  finishFire: () => void;
+  replaceBurnt: () => void;
+  pushToast: (toast: Toast) => void;
+  dismissToast: (id: string) => void;
+}
+
+const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+export const useBench = create<BenchState>()(
+  persist(
+    (set, get) => ({
+      parts: [],
+      wires: [],
+      selected: null,
+      wireColor: "auto",
+      muted: false,
+      phase: "idle",
+      countdown: 10,
+      incident: null,
+      fires: [],
+      toasts: [],
+
+      addPart: (defId, x, y) => {
+        const id = uid();
+        set((s) => ({ parts: [...s.parts, { uid: id, defId, x, y, damaged: false }], selected: { type: "part", id } }));
+        return id;
+      },
+      movePart: (id, x, y) => set((s) => ({ parts: s.parts.map((p) => (p.uid === id ? { ...p, x, y } : p)) })),
+      addWire: (from, to, color) => {
+        if (from.uid === to.uid && from.pinId === to.pinId) return;
+        const exists = get().wires.some(
+          (w) => (w.from.uid === from.uid && w.from.pinId === from.pinId && w.to.uid === to.uid && w.to.pinId === to.pinId) || (w.from.uid === to.uid && w.from.pinId === to.pinId && w.to.uid === from.uid && w.to.pinId === from.pinId),
+        );
+        if (!exists) set((s) => ({ wires: [...s.wires, { id: uid(), from, to, color }] }));
+      },
+      select: (selected) => set({ selected }),
+      removeSelected: () => {
+        const sel = get().selected;
+        if (!sel) return;
+        if (sel.type === "wire") set((s) => ({ wires: s.wires.filter((w) => w.id !== sel.id), selected: null }));
+        else set((s) => ({ parts: s.parts.filter((p) => p.uid !== sel.id), wires: s.wires.filter((w) => w.from.uid !== sel.id && w.to.uid !== sel.id), selected: null }));
+      },
+      setWireColor: (wireColor) => set({ wireColor }),
+      setMuted: (muted) => set({ muted }),
+      clear: () => set({ parts: [], wires: [], selected: null, phase: "idle", incident: null, fires: [], countdown: 10 }),
+      loadDemo: (parts, wires) => set({ parts, wires, selected: null, phase: "idle", incident: null, fires: [], countdown: 10 }),
+
+      startCountdown: (incident) => set({ phase: "countdown", countdown: 10, incident }),
+      tick: () => set((s) => ({ countdown: Math.max(0, s.countdown - 1) })),
+      abortCountdown: () => set({ phase: "idle", countdown: 10, incident: null }),
+      ignite: (fires) =>
+        set((s) => {
+          const burning = new Set(fires.map((f) => f.uid));
+          return { phase: "fire", fires, parts: s.parts.map((p) => (burning.has(p.uid) ? { ...p, damaged: true } : p)) };
+        }),
+      spray: (x, y, dt) => {
+        let remaining = 0;
+        set((s) => {
+          const fires = s.fires.map((f) => {
+            const d = Math.hypot(f.x - x, f.y - y);
+            // Foam is effective within ~110 px; closer = faster (≈3 s of direct spray per fire).
+            const rate = d < 110 ? (1 - d / 150) * 0.5 : 0;
+            const intensity = Math.max(0, f.intensity - rate * dt);
+            remaining += intensity;
+            return { ...f, intensity };
+          });
+          return { fires };
+        });
+        return remaining;
+      },
+      finishFire: () => set({ phase: "extinguished", fires: [] }),
+      replaceBurnt: () =>
+        set((s) => {
+          const faulty = new Set(s.incident?.wires ?? []);
+          return { phase: "idle", incident: null, countdown: 10, parts: s.parts.map((p) => ({ ...p, damaged: false })), wires: s.wires.filter((w) => !faulty.has(w.id)) };
+        }),
+      pushToast: (toast) => set((s) => ({ toasts: [...s.toasts.filter((t) => t.id !== toast.id), toast].slice(-4) })),
+      dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+    }),
+    {
+      name: "aetheron-bench-v1",
+      storage: createJSONStorage(() => localStorage),
+      // The incident lifecycle is never restored: a reload starts calm, with burnt parts still burnt.
+      partialize: (s) => ({ parts: s.parts, wires: s.wires, wireColor: s.wireColor, muted: s.muted }),
+    },
+  ),
+);

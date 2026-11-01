@@ -38,6 +38,8 @@ export interface AgentConfig {
     model: string;
     /** Sampling temperature sent to the OpenAI model. */
     temperature: number;
+    /** Nucleus sampling (top_p). Optional: agents saved before it existed use 1. */
+    topP?: number;
     /** "auto" routes each turn to a realtime (gpt-4o-mini) or deep (gpt-4o) model. */
     routing: RoutingMode;
   };
@@ -59,7 +61,7 @@ export interface AgentConfig {
 
 /** Partial update the co-pilot can apply to the agent config. */
 export type AgentConfigPatch = {
-  identity?: Partial<Pick<AgentConfig["identity"], "name" | "description" | "role" | "tone">>;
+  identity?: Partial<Pick<AgentConfig["identity"], "name" | "description" | "role" | "tone" | "temperature" | "topP">>;
   instructions?: string;
   memory?: Partial<AgentConfig["memory"]>;
   tools?: Partial<Record<ToolId, boolean>>;

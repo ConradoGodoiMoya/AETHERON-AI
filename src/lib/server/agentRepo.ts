@@ -8,6 +8,7 @@ interface AgentSettings {
   role: string;
   tone: string;
   routing: AgentConfig["identity"]["routing"];
+  topP: number;
   memory: AgentConfig["memory"];
   safety: AgentConfig["safety"];
 }
@@ -57,6 +58,7 @@ export async function loadAgentConfig(db: SupabaseClient, agentId: string): Prom
       provider: "aetheron",
       model: normalizeModel(data.model_name), // agents saved before the OpenAI migration
       temperature: Number(data.temperature),
+      topP: data.settings.topP ?? 1,
       routing: data.settings.routing ?? "auto",
     },
     instructions: data.system_instructions,
@@ -82,6 +84,7 @@ export async function saveAgentConfig(db: SupabaseClient, userId: string, config
     role: config.identity.role,
     tone: config.identity.tone,
     routing: config.identity.routing,
+    topP: config.identity.topP ?? 1,
     memory: config.memory,
     safety: config.safety,
   };

@@ -13,6 +13,7 @@ export const agentConfigSchema = z.object({
     provider: z.enum(["anthropic", "openai", "aetheron"]).transform((): "aetheron" => "aetheron"),
     model: z.string().regex(/^[a-z0-9.\-]+$/i).max(64).transform(normalizeModel),
     temperature: z.number().min(0).max(2),
+    topP: z.number().min(0.05).max(1).optional(),
     routing: z.enum(["auto", "fixed"]).default("auto"),
   }),
   instructions: z.string().max(20_000),
@@ -91,6 +92,8 @@ export const agentPatchSchema = z
         description: z.string().max(500),
         role: z.string().max(200),
         tone: z.string().max(200),
+        temperature: z.number().min(0).max(2),
+        topP: z.number().min(0.05).max(1),
       })
       .partial()
       .optional(),

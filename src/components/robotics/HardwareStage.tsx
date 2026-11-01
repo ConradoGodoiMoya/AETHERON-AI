@@ -28,7 +28,7 @@ export function HardwareStage() {
   const files = useOs((s) => s.files);
   const generating = useOs((s) => s.generating);
   const cad = useMemo(() => findCadSpec(Object.values(files)), [files]);
-  const firmwareCount = useMemo(() => Object.keys(files).filter((p) => p.startsWith("firmware/")).length, [files]);
+  const firmwareCount = useMemo(() => Object.keys(files).filter((p) => p.startsWith("firmware/") || p.startsWith("ros2/")).length, [files]);
 
   return (
     <Panel
@@ -37,7 +37,7 @@ export function HardwareStage() {
       className="min-h-[620px] lg:h-full lg:min-h-0"
       actions={
         firmwareCount > 0 ? (
-          <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">firmware · {firmwareCount} arquivos</span>
+          <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">firmware + ROS 2 · {firmwareCount} arquivos</span>
         ) : undefined
       }
     >

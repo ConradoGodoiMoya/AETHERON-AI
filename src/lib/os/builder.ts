@@ -10,9 +10,11 @@ import type { OsAuditItem } from "./types";
  *     JSON.parse, the JSX inside preview.html, structural checks for SQL). A failing file is
  *     rejected back to the model with exact diagnostics (self-healing loop) instead of
  *     reaching the preview.
+ *     Comments marking pending work or elided code (TODO, "// ...") are rejected the same way.
  *  2. auditProject — architecture completeness: the enterprise blueprint every generated SaaS
  *     must have (App Router shell, auth middleware, RLS on every table, shared Zod schemas,
- *     global state, preview).
+ *     global state, shadcn/ui, Prisma, idempotent Stripe billing with quotas, security
+ *     headers, preview).
  */
 
 export interface Diagnostic {
@@ -100,12 +102,30 @@ function sqlDiagnostics(content: string): Diagnostic[] {
   return out;
 }
 
+/**
+ * Production-completeness gate: pending-work markers and elided code ("// ...", "rest of the
+ * code") mean the file is not finished. Only comments are inspected, never strings or JSX text.
+ */
+const PLACEHOLDER_COMMENT =
+  /^\s*(?:\/\/|\/\*+|\*|--|#)\s*(?:.*\b(?:TODO|FIXME|XXX|HACK)\b|\.{3}\s*$|\.{3}\s*\*\/|.*\b(?:rest of (?:the )?code|restante do c[óo]digo|implement(?:e|ar)? (?:aqui|here)|your code here|seu c[óo]digo aqui|add (?:more|logic) here|adicione (?:mais|a l[óo]gica) aqui)\b)/i;
+
+function placeholderDiagnostics(content: string): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  content.split("\n").forEach((line, i) => {
+    if (out.length < 5 && PLACEHOLDER_COMMENT.test(line)) {
+      out.push({ line: i + 1, column: 1, message: `Marcador de pendência/código omitido: "${line.trim().slice(0, 80)}". Escreva a implementação completa.` });
+    }
+  });
+  return out;
+}
+
 export function validateGeneratedFile(path: string, content: string): Diagnostic[] {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (SCRIPT_EXTENSIONS.has(ext)) return syntaxDiagnostics(content, path);
+  if (SCRIPT_EXTENSIONS.has(ext)) return [...syntaxDiagnostics(content, path), ...placeholderDiagnostics(content)].slice(0, 10);
   if (ext === "json") return jsonDiagnostics(content);
   if (ext === "html") return htmlDiagnostics(content, path);
-  if (ext === "sql") return sqlDiagnostics(content);
+  if (ext === "sql") return [...sqlDiagnostics(content), ...placeholderDiagnostics(content)].slice(0, 10);
+  if (ext === "prisma") return placeholderDiagnostics(content);
   return [];
 }
 
@@ -151,6 +171,51 @@ export function auditProject(files: { path: string; content: string }[]): AuditI
     { id: "zod", label: "Schemas Zod compartilhados", ok: has(/^lib\/(validation|schemas?)\//) && /from ["']zod["']/.test(allCode), hint: "lib/validation/*.ts usados por formulários e rotas de API" },
     { id: "state", label: "Estado global", ok: /from ["']zustand["']/.test(allCode) || /createContext\(/.test(allCode), hint: "lib/store/*.ts (zustand) para sessão/organização/UI" },
     { id: "api", label: "Rotas de API validadas", ok: has(/^app\/api\/.+\/route\.ts$/) && /\.safeParse\(|\.parse\(/.test(contentOf(/^app\/api\//)), hint: "app/api/<entidade>/route.ts com zod" },
+    {
+      id: "ui",
+      label: "Design system shadcn/ui",
+      ok: has(/^components\/ui\/.+\.tsx$/) && has(/^lib\/utils\.ts$/),
+      hint: "components/ui/*.tsx (button, input, card, table…) e lib/utils.ts com cn()",
+    },
+    {
+      id: "prisma",
+      label: "Prisma ORM",
+      ok: has(/^prisma\/schema\.prisma$/) && /PrismaClient/.test(contentOf(/^lib\/db\.ts$/)),
+      hint: "prisma/schema.prisma espelhando as tabelas e lib/db.ts com o PrismaClient singleton",
+    },
+    {
+      id: "billing",
+      label: "Stripe com webhook idempotente",
+      ok: (() => {
+        const webhook = contentOf(/^app\/api\/webhooks\/stripe\/route\.ts$/);
+        return /constructEvent/.test(webhook) && /req(uest)?\.text\(\)/.test(webhook) && /stripe_events/i.test(sql + webhook + allCode) && has(/^app\/api\/billing\/checkout\/route\.ts$/);
+      })(),
+      hint: "app/api/webhooks/stripe/route.ts (corpo cru + constructEvent + tabela stripe_events), app/api/billing/checkout",
+    },
+    {
+      id: "actions",
+      label: "Server Actions com Result + React Hook Form",
+      ok:
+        /["']use server["']/.test(allCode) &&
+        has(/^lib\/result\.ts$/) &&
+        /success:\s*(true|false)/.test(contentOf(/^lib\/result\.ts$/)) &&
+        /from ["']react-hook-form["']/.test(allCode) &&
+        /zodResolver/.test(allCode),
+      hint: 'lib/result.ts (Result<T>), app/(app)/<funcionalidade>/actions.ts com "use server" e formulários com useForm + zodResolver',
+    },
+    {
+      id: "transactions",
+      label: "RPC transacional com FOR UPDATE",
+      ok: /for\s+update/i.test(sql) && /create\s+(or\s+replace\s+)?function/i.test(sql),
+      hint: "função PL/pgSQL (ex.: consume_credits) com select … for update para saldos, créditos e cotas",
+    },
+    { id: "quota", label: "Cotas por plano", ok: has(/^lib\/billing\/(quota|plans)\.ts$/) && /usage_counters|assertQuota/i.test(sql + allCode), hint: "lib/billing/plans.ts, lib/billing/quota.ts e tabela usage_counters" },
+    {
+      id: "security",
+      label: "Cabeçalhos de segurança (OWASP)",
+      ok: /Content-Security-Policy/i.test(contentOf(/^next\.config\.(mjs|js|ts)$/)) && /Strict-Transport-Security/i.test(contentOf(/^next\.config\.(mjs|js|ts)$/)),
+      hint: "next.config.mjs com CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy e Permissions-Policy",
+    },
     { id: "preview", label: "Protótipo navegável", ok: has(/^preview\.html$/), hint: "preview.html autocontido" },
   ];
 }

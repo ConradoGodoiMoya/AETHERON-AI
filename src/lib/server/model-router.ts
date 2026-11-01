@@ -61,6 +61,28 @@ export function routeTask(input: {
   return { ...standard, reason: "tarefa geral" };
 }
 
+/**
+ * Fallback chain for a route: the routed model first, then the other tiers (deep → standard →
+ * realtime), deduplicated. Used when a model is unavailable before the response starts.
+ */
+export function fallbackChain(route: ModelRoute): { model: string; engine: string }[] {
+  const chain = [
+    { model: route.model, engine: route.engine },
+    { model: serverEnv.models.standard, engine: "Aetheron Core" },
+    { model: serverEnv.models.realtime, engine: "Aetheron Swift" },
+  ];
+  return chain.filter((c, i) => chain.findIndex((o) => o.model === c.model) === i);
+}
+
+/** Errors worth retrying on another model: overload, outages, network, unknown/retired model. */
+export function isFallbackError(err: unknown): boolean {
+  if (err instanceof Error && err.name === "AbortError") return false;
+  const status = (err as { status?: unknown }).status;
+  if (typeof status === "number") return status === 404 || status === 408 || status === 429 || status >= 500;
+  // No HTTP status: connection failure or timeout before the stream opened.
+  return err instanceof Error && /connection|timeout|timed out|network|fetch failed/i.test(err.message);
+}
+
 /** Converts a JSON-Schema tool definition into a function tool. */
 export function functionTool(name: string, description: string, parameters: Record<string, unknown>): OpenAI.Chat.Completions.ChatCompletionTool {
   return { type: "function", function: { name, description, parameters } };

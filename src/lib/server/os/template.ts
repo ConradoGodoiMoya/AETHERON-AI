@@ -549,10 +549,19 @@ export function buildRoverFirmwareSpec(): unknown {
       { name: "dir_right", pin: 33, kind: "digital", safeLevel: 0 },
       { name: "driver_stby", pin: 14, kind: "digital", safeLevel: 0, estopCut: true },
       { name: "status_led", pin: 2, kind: "digital", safeLevel: 0 },
+      { name: "cooling_fan", pin: 4, kind: "pwm", safeLevel: 0 },
     ],
+    i2c: { sda: 21, scl: 22, frequencyHz: 400000 },
     sensors: [
-      { name: "battery_mv", pin: 35, kind: "analog" },
+      // ADC 0–4095 over a 1:2 divider at 3.3 V full scale → millivolts.
+      { name: "battery_mv", pin: 35, kind: "analog", scale: 1.6117 },
       { name: "bumper", pin: 13, kind: "digital" },
+      // TMP102 at 0x48: 12-bit temperature left-aligned in 2 bytes, 0.0625 °C/LSB → raw × 0.00390625.
+      { name: "motor_temp_c", kind: "i2c", address: 0x48, register: 0, bytes: 2, signed: true, scale: 0.00390625 },
+    ],
+    controlLoops: [
+      // Reverse acting: the fan speeds up as the motor temperature rises above 45 °C.
+      { name: "motor_cooling", sensor: "motor_temp_c", output: "cooling_fan", setpoint: 45, kp: 18, ki: 0.6, kd: 0, rateHz: 10, outputMin: 0, outputMax: 255, reverse: true },
     ],
   };
 }

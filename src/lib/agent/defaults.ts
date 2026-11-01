@@ -58,6 +58,7 @@ export function createDefaultAgent(): AgentConfig {
       provider: "aetheron",
       model: DEFAULT_MODEL,
       temperature: 0.7,
+      topP: 1,
       routing: "auto",
     },
     instructions:

@@ -56,7 +56,7 @@ const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ),
   functionTool(
     "set_firmware_spec",
-    "Define o firmware embarcado (ESP32, Arduino/PlatformIO): saídas, sensores, parada de emergência por hardware, Wi-Fi/MQTT redundantes. O servidor gera firmware/<nome>/ (C++) com watchdog, reconexão e fail-safe.",
+    "Define o firmware embarcado (ESP32): saídas, sensores (analog, digital, i2c, spi, uart), malhas PID, parada de emergência por hardware, Wi-Fi/MQTT redundantes. O servidor gera firmware/<nome>/ em C++17 sobre FreeRTOS (tarefas estáticas, fila de comandos, ISR, watchdog por tarefa, fail-safe) e ros2/<nome>_bridge/ (ponte ROS 2).",
     FIRMWARE_SPEC_JSON_SCHEMA,
   ),
 ];

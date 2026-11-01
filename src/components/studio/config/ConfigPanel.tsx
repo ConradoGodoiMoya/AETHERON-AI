@@ -110,6 +110,22 @@ export function ConfigPanel() {
               className="w-full accent-aether-500"
             />
           </div>
+          <div>
+            <label className="label" htmlFor="agent-top-p">
+              Top-p · <span className="font-mono text-aether-300">{(identity.topP ?? 1).toFixed(2)}</span>
+            </label>
+            <input
+              id="agent-top-p"
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={identity.topP ?? 1}
+              onChange={(e) => updateConfig("identity", { ...identity, topP: Number(e.target.value) })}
+              className="w-full accent-aether-500"
+            />
+            <p className="mt-1 text-[11px] text-zinc-600">Ajuste temperatura ou top-p, não os dois ao mesmo tempo: valores baixos deixam as respostas mais determinísticas.</p>
+          </div>
           <Toggle
             label="Roteamento automático de engines"
             description="Aetheron Swift para respostas rápidas, Aetheron Core Deep para código e raciocínio profundo, a engine escolhida para o resto."
