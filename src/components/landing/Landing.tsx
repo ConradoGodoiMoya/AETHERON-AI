@@ -170,7 +170,7 @@ export function Landing() {
       {/* Pricing */}
       <section id="planos" className="mx-auto max-w-7xl scroll-mt-20 px-4 py-20 sm:px-6">
         <h2 className="text-center text-3xl font-bold sm:text-4xl">Planos e Preços</h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-zinc-400">Cada geração concluída de SaaS, Firmware ou CAD 3D usa 1 crédito. Os créditos renovam todo mês.</p>
+        <p className="mx-auto mt-3 max-w-xl text-center text-zinc-400">Cada geração concluída de SaaS, Firmware ou CAD 3D usa 1 crédito. Nos planos pagos, os créditos renovam todo mês; o Explorer traz 10 créditos de teste, uma única vez.</p>
         <div className="mt-12">
           <PlansGrid ctaHref="/register" />
         </div>

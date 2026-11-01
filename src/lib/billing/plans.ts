@@ -20,7 +20,7 @@ export const PLANS: Plan[] = [
     priceBrl: 0,
     monthlyCredits: 10,
     tagline: "Para conhecer o ecossistema",
-    features: ["10 créditos por mês", "Criar IA, SaaS e Robôs", "Preview em tempo real", "Exportação STL/SCAD"],
+    features: ["10 créditos de teste (uma única vez)", "Criar IA, SaaS e Robôs", "Preview em tempo real", "Exportação STL/SCAD"],
   },
   {
     id: "starter",
@@ -49,7 +49,8 @@ export const PLANS: Plan[] = [
   },
 ];
 
-export const FREE_MONTHLY_CREDITS = 10;
+/** Trial credits granted once at sign-up; the free plan is not renewed (Termos, seção 3.2). */
+export const FREE_TRIAL_CREDITS = 10;
 
 /** One-off credit top-ups (Pix / card). The webhook trusts only these ids and prices. */
 export interface RechargePack {

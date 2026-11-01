@@ -1,5 +1,5 @@
 import "server-only";
-import { FREE_MONTHLY_CREDITS, type CreditBalance, type PlanId } from "@/lib/billing/plans";
+import { FREE_TRIAL_CREDITS, type CreditBalance, type PlanId } from "@/lib/billing/plans";
 import type { AuthContext } from "@/lib/supabase/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -25,8 +25,8 @@ const LOCAL_KEY = Symbol.for("aetheron.localCredits");
 const LOCAL_PAYMENTS_KEY = Symbol.for("aetheron.localPayments");
 const globalStore = globalThis as typeof globalThis & { [LOCAL_KEY]?: CreditBalance; [LOCAL_PAYMENTS_KEY]?: Set<string> };
 // AETHERON_LOCAL_CREDITS (dev only) sets the starting balance, e.g. 1 to test the zero-credit block.
-const localStart = Math.max(0, Number(process.env.AETHERON_LOCAL_CREDITS ?? FREE_MONTHLY_CREDITS) || 0);
-const localBalance: CreditBalance = (globalStore[LOCAL_KEY] ??= { plan: "free", remaining: localStart, monthly: FREE_MONTHLY_CREDITS });
+const localStart = Math.max(0, Number(process.env.AETHERON_LOCAL_CREDITS ?? FREE_TRIAL_CREDITS) || 0);
+const localBalance: CreditBalance = (globalStore[LOCAL_KEY] ??= { plan: "free", remaining: localStart, monthly: FREE_TRIAL_CREDITS });
 const localPayments: Set<string> = (globalStore[LOCAL_PAYMENTS_KEY] ??= new Set());
 
 /** User id used for local-mode recharges (there is no auth.users row in that mode). */
