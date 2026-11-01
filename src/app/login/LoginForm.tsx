@@ -9,6 +9,7 @@ import type { Provider } from "@supabase/supabase-js";
 import { BrandSymbol, BrandWordmark } from "@/components/brand/Brand";
 import { GoogleIcon, MicrosoftIcon } from "@/components/ui/BrandIcons";
 import { createClient } from "@/lib/supabase/client";
+import { useAuthProviders } from "@/lib/supabase/providers";
 import { cn } from "@/lib/utils";
 
 const AetheronCore = dynamic(() => import("@/components/core/AetheronCore"), { ssr: false });
@@ -36,6 +37,22 @@ function translate(message: string): string {
   return ERROR_PT.find(([re]) => re.test(message))?.[1] ?? message;
 }
 
+/** Reasons sent by /auth/callback in `?error=`. */
+const CALLBACK_ERRORS: Record<string, string> = {
+  link_expired: "Este link expirou ou já foi usado. Entre com seu e-mail e senha ou peça um novo link.",
+  denied: "Acesso cancelado no provedor. Tente novamente ou use outra forma de login.",
+  provider: "O provedor de login recusou a solicitação. Tente novamente ou entre com e-mail e senha.",
+  auth: "Não foi possível concluir o login. Tente novamente.",
+};
+
+const PROVIDER_LABEL = { google: "Google", azure: "Microsoft", phone: "telefone" } as const;
+
+function initialMessage(params: URLSearchParams): string | null {
+  if (params.get("confirmed")) return "E-mail confirmado! Agora entre com seu e-mail e senha.";
+  const reason = params.get("error");
+  return reason ? (CALLBACK_ERRORS[reason] ?? CALLBACK_ERRORS.auth) : null;
+}
+
 export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -44,13 +61,23 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
   const [step, setStep] = useState<Step>("choose");
   const [mode, setMode] = useState<"signin" | "signup">(intent);
   const [pending, setPending] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(params.get("error") ? "Falha na autenticação. Tente novamente." : null);
+  const [message, setMessage] = useState<string | null>(() => initialMessage(params));
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const supabase = createClient();
+  const providers = useAuthProviders(supabase !== null);
   const callbackUrl = () => `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
+  /** False only once Supabase confirmed the method is switched off. */
+  const available = (method: keyof typeof PROVIDER_LABEL) => providers?.[method] ?? true;
+  const unavailableMessage = (method: keyof typeof PROVIDER_LABEL) =>
+    `Login com ${PROVIDER_LABEL[method]} ainda não está disponível. Use e-mail e senha por enquanto.`;
+
   function go(nextStep: Step) {
+    if (nextStep === "phone" && !available("phone")) {
+      setMessage(unavailableMessage("phone"));
+      return;
+    }
     setMessage(null);
     setStep(nextStep);
   }
@@ -60,8 +87,12 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
     router.refresh();
   }
 
-  async function oauth(provider: Provider) {
+  async function oauth(provider: Extract<Provider, "google" | "azure">) {
     if (!supabase) return;
+    if (!available(provider)) {
+      setMessage(unavailableMessage(provider));
+      return;
+    }
     setPending(provider);
     setMessage(null);
     // Redirects the whole page to the provider; the callback route exchanges the code for a session.
@@ -183,10 +214,10 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
         {step === "choose" && (
           <div className="space-y-2.5">
             <h1 className="mb-1 text-base font-semibold text-zinc-100">{intent === "signup" ? "Crie sua conta grátis" : "Entrar no Aetheron OS"}</h1>
-            <SocialButton onClick={() => void oauth("google")} disabled={disabled} icon={<GoogleIcon className="h-5 w-5" />}>
+            <SocialButton onClick={() => void oauth("google")} disabled={disabled} soon={!available("google")} icon={<GoogleIcon className="h-5 w-5" />}>
               {spinner("google")} Continuar com Google
             </SocialButton>
-            <SocialButton onClick={() => void oauth("azure")} disabled={disabled} icon={<MicrosoftIcon className="h-5 w-5" />}>
+            <SocialButton onClick={() => void oauth("azure")} disabled={disabled} soon={!available("azure")} icon={<MicrosoftIcon className="h-5 w-5" />}>
               {spinner("azure")} Continuar com Microsoft
             </SocialButton>
 
@@ -235,6 +266,7 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
                 )}
               >
                 <t.icon className="h-3.5 w-3.5" /> {t.label}
+                {t.id === "phone" && !available("phone") && <SoonTag />}
               </button>
             ))}
           </div>
@@ -352,26 +384,39 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
   );
 }
 
+function SoonTag() {
+  return <span className="rounded-full border border-rim px-1.5 py-px text-[9px] font-normal uppercase tracking-wider text-zinc-500">em breve</span>;
+}
+
 function SocialButton({
   icon,
   children,
   onClick,
   disabled,
+  soon = false,
 }: {
   icon: React.ReactNode;
   children: React.ReactNode;
   onClick: () => void;
   disabled: boolean;
+  /** Provider not enabled yet: still clickable, explains instead of redirecting. */
+  soon?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex w-full items-center gap-3 rounded-xl border border-rim bg-white/[0.03] px-4 py-2.5 text-sm font-medium text-zinc-100 transition hover:border-aether-500/50 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+      className={cn(
+        "flex w-full items-center gap-3 rounded-xl border border-rim bg-white/[0.03] px-4 py-2.5 text-sm font-medium text-zinc-100 transition hover:border-aether-500/50 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50",
+        soon && "opacity-60",
+      )}
     >
       <span className="grid w-6 shrink-0 place-items-center">{icon}</span>
-      <span className="flex flex-1 items-center justify-center gap-2 pr-6">{children}</span>
+      <span className="flex flex-1 items-center justify-center gap-2 pr-6">
+        {children}
+        {soon && <SoonTag />}
+      </span>
     </button>
   );
 }
