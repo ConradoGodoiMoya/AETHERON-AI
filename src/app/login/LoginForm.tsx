@@ -377,7 +377,15 @@ export function LoginForm({ intent = "signin" }: { intent?: "signin" | "signup" 
         )}
 
         <p className="mt-5 text-center text-[10px] leading-relaxed text-zinc-600">
-          Ao continuar, você concorda com os Termos de Uso e a Política de Privacidade da Aetheron.
+          Ao continuar, você concorda com os{" "}
+          <Link href="/termos" target="_blank" className="underline underline-offset-2 hover:text-zinc-300">
+            Termos de Serviço
+          </Link>{" "}
+          e a{" "}
+          <Link href="/privacidade" target="_blank" className="underline underline-offset-2 hover:text-zinc-300">
+            Política de Privacidade
+          </Link>{" "}
+          do Aetheron OS.
         </p>
       </section>
     </main>

@@ -182,6 +182,17 @@ export function Landing() {
           <BrandWordmark className="text-[11px] text-zinc-300" />
         </div>
         © {new Date().getFullYear()} Aetheron Tech · Aetheron OS AI · Engine Aetheron Core
+        <nav className="mt-3 flex justify-center gap-4" aria-label="Documentos legais">
+          <Link href="/termos" className="hover:text-zinc-300">
+            Termos de Serviço
+          </Link>
+          <Link href="/privacidade" className="hover:text-zinc-300">
+            Política de Privacidade
+          </Link>
+          <a href="mailto:conradogodoi19@gmail.com" className="hover:text-zinc-300">
+            Suporte e LGPD
+          </a>
+        </nav>
       </footer>
     </div>
   );

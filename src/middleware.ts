@@ -5,7 +5,7 @@ import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "@/lib/supaba
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
 /** Pages anyone can open: the landing page (exact "/"), sign-in, sign-up and the OAuth callback. */
-const PUBLIC_PREFIXES = ["/login", "/register", "/auth", "/brand"];
+const PUBLIC_PREFIXES = ["/login", "/register", "/auth", "/brand", "/termos", "/privacidade"];
 const AUTH_PAGES = ["/login", "/register"];
 
 /** Refreshes the Supabase session cookie on every request and gates the app pages behind login. */
