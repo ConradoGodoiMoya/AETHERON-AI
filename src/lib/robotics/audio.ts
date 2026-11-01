@@ -278,9 +278,31 @@ class BenchAudio {
     });
   }
 
+  private beepOsc: OscillatorNode | null = null;
+
+  /** Multimeter continuity buzzer (2.7 kHz) while the probes are on the same net. */
+  setContinuityBeep(on: boolean): void {
+    if (!on) {
+      this.beepOsc?.stop();
+      this.beepOsc = null;
+      return;
+    }
+    const ctx = this.ensure();
+    if (!ctx || !this.master || this.beepOsc) return;
+    const osc = ctx.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = 2700;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.05;
+    osc.connect(gain).connect(this.master);
+    osc.start();
+    this.beepOsc = osc;
+  }
+
   stopAll(): void {
     this.stopAlarm();
     this.stopSpray();
+    this.setContinuityBeep(false);
   }
 }
 

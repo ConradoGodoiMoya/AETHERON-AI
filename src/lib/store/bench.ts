@@ -20,6 +20,10 @@ export interface Fire {
   intensity: number;
 }
 
+export type BenchTool = "select" | "meter" | "scope";
+export type MeterMode = "V" | "mA" | "continuity";
+export type BenchView = "2d" | "3d";
+
 export interface Toast {
   id: string;
   title: string;
@@ -33,6 +37,11 @@ interface BenchState {
   selected: { type: "part" | "wire"; id: string } | null;
   wireColor: string;
   muted: boolean;
+  view: BenchView;
+  tool: BenchTool;
+  meterMode: MeterMode;
+  probes: { red: PinRef | null; black: PinRef | null };
+  scopeProbe: PinRef | null;
 
   phase: HazardPhase;
   countdown: number;
@@ -42,6 +51,12 @@ interface BenchState {
 
   addPart: (defId: string, x: number, y: number) => string;
   movePart: (uid: string, x: number, y: number) => void;
+  rotatePart: (uid: string) => void;
+  setView: (view: BenchView) => void;
+  setTool: (tool: BenchTool) => void;
+  setMeterMode: (mode: MeterMode) => void;
+  /** Pin clicked with an instrument tool: places the next multimeter probe or the scope probe. */
+  probePin: (ref: PinRef) => void;
   addWire: (from: PinRef, to: PinRef, color: string) => void;
   select: (selection: BenchState["selected"]) => void;
   removeSelected: () => void;
@@ -71,6 +86,11 @@ export const useBench = create<BenchState>()(
       selected: null,
       wireColor: "auto",
       muted: false,
+      view: "2d",
+      tool: "select",
+      meterMode: "V",
+      probes: { red: null, black: null },
+      scopeProbe: null,
       phase: "idle",
       countdown: 10,
       incident: null,
@@ -83,6 +103,17 @@ export const useBench = create<BenchState>()(
         return id;
       },
       movePart: (id, x, y) => set((s) => ({ parts: s.parts.map((p) => (p.uid === id ? { ...p, x, y } : p)) })),
+      rotatePart: (id) => set((s) => ({ parts: s.parts.map((p) => (p.uid === id ? { ...p, rot: ((p.rot ?? 0) + 90) % 360 } : p)) })),
+      setView: (view) => set({ view }),
+      setTool: (tool) => set({ tool }),
+      setMeterMode: (meterMode) => set({ meterMode }),
+      probePin: (ref) =>
+        set((s) => {
+          if (s.tool === "scope") return { scopeProbe: ref };
+          // Red first, then black; a third click starts over with red.
+          if (!s.probes.red || s.probes.black) return { probes: { red: ref, black: null } };
+          return { probes: { red: s.probes.red, black: ref } };
+        }),
       addWire: (from, to, color) => {
         if (from.uid === to.uid && from.pinId === to.pinId) return;
         const exists = get().wires.some(
@@ -95,12 +126,19 @@ export const useBench = create<BenchState>()(
         const sel = get().selected;
         if (!sel) return;
         if (sel.type === "wire") set((s) => ({ wires: s.wires.filter((w) => w.id !== sel.id), selected: null }));
-        else set((s) => ({ parts: s.parts.filter((p) => p.uid !== sel.id), wires: s.wires.filter((w) => w.from.uid !== sel.id && w.to.uid !== sel.id), selected: null }));
+        else
+          set((s) => ({
+            parts: s.parts.filter((p) => p.uid !== sel.id),
+            wires: s.wires.filter((w) => w.from.uid !== sel.id && w.to.uid !== sel.id),
+            probes: { red: s.probes.red?.uid === sel.id ? null : s.probes.red, black: s.probes.black?.uid === sel.id ? null : s.probes.black },
+            scopeProbe: s.scopeProbe?.uid === sel.id ? null : s.scopeProbe,
+            selected: null,
+          }));
       },
       setWireColor: (wireColor) => set({ wireColor }),
       setMuted: (muted) => set({ muted }),
-      clear: () => set({ parts: [], wires: [], selected: null, phase: "idle", incident: null, fires: [], countdown: 10 }),
-      loadDemo: (parts, wires) => set({ parts, wires, selected: null, phase: "idle", incident: null, fires: [], countdown: 10 }),
+      clear: () => set({ parts: [], wires: [], selected: null, phase: "idle", incident: null, fires: [], countdown: 10, probes: { red: null, black: null }, scopeProbe: null }),
+      loadDemo: (parts, wires) => set({ parts, wires, selected: null, phase: "idle", incident: null, fires: [], countdown: 10, probes: { red: null, black: null }, scopeProbe: null }),
 
       startCountdown: (incident) => set({ phase: "countdown", countdown: 10, incident }),
       tick: () => set((s) => ({ countdown: Math.max(0, s.countdown - 1) })),
@@ -138,7 +176,7 @@ export const useBench = create<BenchState>()(
       name: "aetheron-bench-v1",
       storage: createJSONStorage(() => localStorage),
       // The incident lifecycle is never restored: a reload starts calm, with burnt parts still burnt.
-      partialize: (s) => ({ parts: s.parts, wires: s.wires, wireColor: s.wireColor, muted: s.muted }),
+      partialize: (s) => ({ parts: s.parts, wires: s.wires, wireColor: s.wireColor, muted: s.muted, view: s.view, meterMode: s.meterMode }),
     },
   ),
 );

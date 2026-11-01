@@ -4,13 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { benchAudio } from "@/lib/robotics/audio";
 import { COMPONENT_BY_ID } from "@/lib/robotics/catalog";
 import { autoWireColor, type Analysis } from "@/lib/robotics/electrical";
-import { geometryOf, snap, wirePath, type PinPoint } from "@/lib/robotics/geometry";
+import { geometryOf, placedPin, wirePath, type PinPoint } from "@/lib/robotics/geometry";
+import { snapPlacement } from "@/lib/robotics/placement";
 import type { PinRef, PlacedPart } from "@/lib/robotics/types";
 import { useBench } from "@/lib/store/bench";
 import { PartGlyph } from "./PartGlyph";
 
 export const WORLD = { w: 2400, h: 1600 };
-const MOUNT_SNAP_PX = 36;
 
 interface Particle {
   x: number;
@@ -24,31 +24,6 @@ interface Particle {
 }
 
 type Point = { x: number; y: number };
-
-/** Snaps a part to the grid, or magnetically onto the nearest chassis mount (returns true when it clicked in). */
-function snapPlacement(part: PlacedPart, x: number, y: number, parts: PlacedPart[]): { x: number; y: number; mounted: boolean } {
-  const def = COMPONENT_BY_ID.get(part.defId);
-  if (!def) return { x: snap(x), y: snap(y), mounted: false };
-  const g = geometryOf(def);
-  if (def.category !== "structure") {
-    const cx = x + g.w / 2;
-    const cy = y + g.h / 2;
-    let best: { d: number; mx: number; my: number } | null = null;
-    for (const other of parts) {
-      if (other.uid === part.uid) continue;
-      const od = COMPONENT_BY_ID.get(other.defId);
-      if (od?.category !== "structure" || !od.mounts) continue;
-      for (const m of od.mounts) {
-        const mx = other.x + m.x;
-        const my = other.y + m.y;
-        const d = Math.hypot(mx - cx, my - cy);
-        if (d < MOUNT_SNAP_PX && (!best || d < best.d)) best = { d, mx, my };
-      }
-    }
-    if (best) return { x: Math.round(best.mx - g.w / 2), y: Math.round(best.my - g.h / 2), mounted: true };
-  }
-  return { x: snap(x), y: snap(y), mounted: false };
-}
 
 function Extinguisher({ spraying }: { spraying: boolean }) {
   return (
@@ -77,6 +52,8 @@ export function BenchCanvas({ analysis }: { analysis: Analysis }) {
   const movePart = useBench((s) => s.movePart);
   const addWire = useBench((s) => s.addWire);
   const select = useBench((s) => s.select);
+  const probes = useBench((s) => s.probes);
+  const scopeProbe = useBench((s) => s.scopeProbe);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -100,8 +77,7 @@ export function BenchCanvas({ analysis }: { analysis: Analysis }) {
     (ref: PinRef): PinPoint | null => {
       const part = partById.get(ref.uid);
       const def = part && COMPONENT_BY_ID.get(part.defId);
-      const p = def && geometryOf(def).pins.find((q) => q.id === ref.pinId);
-      return part && p ? { ...p, x: part.x + p.x, y: part.y + p.y } : null;
+      return part && def ? placedPin(part, def, ref.pinId) : null;
     },
     [partById],
   );
@@ -166,6 +142,10 @@ export function BenchCanvas({ analysis }: { analysis: Analysis }) {
     const p = toWorld(e.clientX, e.clientY);
     const pinId = (e.target as Element).closest("[data-pin]")?.getAttribute("data-pin");
     if (pinId) {
+      if (useBench.getState().tool !== "select") {
+        useBench.getState().probePin({ uid: part.uid, pinId });
+        return;
+      }
       const start = pinPoint({ uid: part.uid, pinId });
       if (start) {
         cursorRef.current = p;
@@ -348,7 +328,7 @@ export function BenchCanvas({ analysis }: { analysis: Analysis }) {
     const isSelected = selected?.type === "part" && selected.id === part.uid;
     const hl = highlight.get(part.uid) ?? (isSelected ? "selected" : "none");
     return (
-      <g key={part.uid} data-part={part.uid} transform={`translate(${part.x} ${part.y})`} onPointerDown={(e) => onPartPointerDown(e, part)} className={drag?.uid === part.uid ? "cursor-grabbing" : "cursor-grab"}>
+      <g key={part.uid} data-part={part.uid} transform={`translate(${part.x} ${part.y}) rotate(${part.rot ?? 0} ${geometryOf(def).w / 2} ${geometryOf(def).h / 2})`} onPointerDown={(e) => onPartPointerDown(e, part)} className={drag?.uid === part.uid ? "cursor-grabbing" : "cursor-grab"}>
         <PartGlyph def={def} damaged={part.damaged} powered={analysis.powered.has(part.uid)} highlight={hl} activePin={wiring?.from.uid === part.uid ? wiring.from.pinId : null} />
       </g>
     );
@@ -405,6 +385,25 @@ export function BenchCanvas({ analysis }: { analysis: Analysis }) {
         })}
 
         {components.map(renderPart)}
+
+        {(
+          [
+            [probes.red, "#ef4444", "V+"],
+            [probes.black, "#e4e4e7", "COM"],
+            [scopeProbe, "#38bdf8", "CH1"],
+          ] as const
+        ).map(([ref, color, label]) => {
+          const at = ref && pinPoint(ref);
+          return at ? (
+            <g key={label} className="pointer-events-none" transform={`translate(${at.x} ${at.y})`}>
+              <circle r={9} fill="none" stroke={color} strokeWidth={2.5} />
+              <path d="M 0 -9 L 0 -30" stroke={color} strokeWidth={3} strokeLinecap="round" />
+              <text y={-34} textAnchor="middle" fontSize={9} fontWeight={700} fill={color}>
+                {label}
+              </text>
+            </g>
+          ) : null;
+        })}
 
         {wiring && (
           <path

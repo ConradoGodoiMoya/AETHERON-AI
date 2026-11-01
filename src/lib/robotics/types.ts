@@ -100,6 +100,8 @@ export interface PlacedPart {
   x: number;
   y: number;
   damaged: boolean;
+  /** Clockwise rotation in degrees (0, 90, 180, 270) around the part centre. */
+  rot?: number;
 }
 
 export interface PinRef {

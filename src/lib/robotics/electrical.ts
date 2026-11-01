@@ -34,6 +34,9 @@ export interface Analysis {
   /** Parts with at least one supply input fed by a source. */
   powered: Set<string>;
   labels: Map<string, string>;
+  /** Electrical level of every pin (V), when determinable: rails, grounds, driven signals. */
+  pinVolts: (uid: string, pinId: string) => number | null;
+  netOfPin: (uid: string, pinId: string) => Net | null;
 }
 
 const key = (uid: string, pinId: string) => `${uid}::${pinId}`;
@@ -242,7 +245,35 @@ export function analyzeCircuit(parts: PlacedPart[], wires: Wire[]): Analysis {
   }
 
   const ordered = [...hazards.values()].sort((a, b) => (a.severity === b.severity ? a.id.localeCompare(b.id) : a.severity === "severe" ? -1 : 1));
-  return { nets, hazards: ordered, powered, labels };
+
+  // Pin levels for instruments: rails and grounds are known; signal nets take their driver's level.
+  const netLevel = new Map<Net, number | null>();
+  for (const n of nets) {
+    if (n.volts !== null) netLevel.set(n, n.volts);
+    else if (n.pins.some((p) => p.pin.kind === "ground")) netLevel.set(n, 0);
+    else {
+      const levels = n.pins
+        .filter((p) => p.pin.kind === "signal" || p.pin.kind === "analog")
+        .map((p) => (p.pin.followsSupply ? supplyOf.get(p.uid) : powered.has(p.uid) ? p.pin.volts : undefined))
+        .filter((v): v is number => v !== undefined);
+      netLevel.set(n, levels.length ? Math.max(...levels) : null);
+    }
+  }
+  const pinVolts = (uid: string, pinId: string): number | null => {
+    const part = parts.find((p) => p.uid === uid);
+    if (!part || part.damaged) return part ? 0 : null;
+    const net = netOf.get(key(uid, pinId));
+    if (net) return netLevel.get(net) ?? null;
+    // Unwired pin: only sources and grounds have an intrinsic level (e.g. probing a bare battery).
+    const pin = COMPONENT_BY_ID.get(part.defId)?.pins.find((p) => p.id === pinId);
+    if (pin?.kind === "power_out") return pin.volts ?? null;
+    if (pin?.kind === "ground") return 0;
+    if (pin?.kind === "signal" && powered.has(uid)) return pin.followsSupply ? (supplyOf.get(uid) ?? null) : (pin.volts ?? null);
+    return null;
+  };
+  const netOfPin = (uid: string, pinId: string) => netOf.get(key(uid, pinId)) ?? null;
+
+  return { nets, hazards: ordered, powered, labels, pinVolts, netOfPin };
 }
 
 /** Wire colour by electrical role: VCC red, GND black, data green, other signals yellow. */

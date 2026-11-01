@@ -63,6 +63,21 @@ export function geometryOf(def: ComponentDef): Geometry {
 
 export const snap = (v: number) => Math.round(v / GRID) * GRID;
 
+const SIDES: PinPoint["side"][] = ["top", "right", "bottom", "left"];
+
+/** Absolute bench position of a pin, honouring the part rotation (clockwise, around the centre). */
+export function placedPin(part: { x: number; y: number; rot?: number }, def: ComponentDef, pinId: string): PinPoint | null {
+  const g = geometryOf(def);
+  const p = g.pins.find((q) => q.id === pinId);
+  if (!p) return null;
+  const turns = (((part.rot ?? 0) / 90) % 4 + 4) % 4;
+  let dx = p.x - g.w / 2;
+  let dy = p.y - g.h / 2;
+  for (let i = 0; i < turns; i++) [dx, dy] = [-dy, dx];
+  const side = SIDES[(SIDES.indexOf(p.side) + turns) % 4];
+  return { id: p.id, x: part.x + g.w / 2 + dx, y: part.y + g.h / 2 + dy, side };
+}
+
 /** Cubic Bézier between two pins, leaving each pin perpendicular to its edge. */
 export function wirePath(a: { x: number; y: number; side: PinPoint["side"] }, b: { x: number; y: number; side: PinPoint["side"] }): string {
   const reach = Math.max(40, Math.min(160, Math.hypot(b.x - a.x, b.y - a.y) * 0.45));
