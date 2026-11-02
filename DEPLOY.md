@@ -132,15 +132,26 @@ Para Google/Microsoft, ative cada provedor em **Authentication → Providers**.
 
 ## 5. Stripe: webhook de pagamentos
 
-1. Stripe → **Developers → Webhooks → Add endpoint**
-   - **URL:** `https://aetheron-os.vercel.app/api/webhooks/stripe`
-   - **Eventos:** `checkout.session.completed` e `checkout.session.async_payment_succeeded`
-     (o segundo é o que confirma pagamentos Pix, que são assíncronos).
-2. Copie o **Signing secret** (`whsec_...`) → Vercel → Settings → Environment Variables →
-   `STRIPE_WEBHOOK_SECRET` → **Redeploy**.
-3. Toda Checkout Session criada para recarga precisa levar `metadata.userId` (id do usuário no
-   Supabase) e `metadata.packageId` (`credits_20`, `credits_50` ou `credits_120`), com
-   `amount_total` igual ao preço do pacote em centavos.
+1. Rode no Supabase a migration `supabase/migrations/0007_stripe_billing.sql` (clientes,
+   assinaturas, idempotência de eventos e a view `credit_transactions`).
+2. Stripe → **Settings → Payment methods**: ative **Cards**, **Apple Pay**, **Google Pay**,
+   **Pix** e **Boleto** (conta Stripe no Brasil, moeda BRL). O checkout mostra automaticamente
+   tudo o que estiver ativo — não há lista fixa no código.
+   - Apple Pay: em **Payment method domains**, adicione `aetheron-ai-one.vercel.app`.
+3. Stripe → **Settings → Billing → Customer portal**: ative o portal (troca de cartão, mudança
+   de plano e cancelamento) — é para onde vai o botão "Gerenciar assinatura".
+4. Stripe → **Developers → Webhooks → Add endpoint**
+   - **URL:** `https://aetheron-ai-one.vercel.app/api/webhooks/stripe`
+   - **Eventos:** `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+     `payment_intent.succeeded`, `invoice.payment_succeeded`, `customer.subscription.updated`
+     e `customer.subscription.deleted`.
+5. Copie o **Signing secret** (`whsec_...`) → Vercel → Settings → Environment Variables →
+   `STRIPE_WEBHOOK_SECRET`; e a **Secret key** (`sk_test_...` para testes, `sk_live_...` em
+   produção) → `STRIPE_SECRET_KEY` → **Redeploy**.
+
+O checkout é criado pela própria plataforma em `/api/checkout/session` (pacotes avulsos e planos
+mensais, preços do catálogo do servidor); `/api/checkout/portal` abre o portal da assinatura.
+Recargas são creditadas uma única vez por PaymentIntent, ciclos de assinatura uma vez por fatura.
 
 ### Por que o webhook não sofre interferência do parser de corpo
 

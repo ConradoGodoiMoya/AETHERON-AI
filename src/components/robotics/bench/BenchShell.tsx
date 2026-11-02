@@ -3,29 +3,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Activity, ArrowLeft, Box, Cable, FileUp, FlaskConical, Gauge, MousePointer2, RotateCw, Square, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { Activity, ArrowLeft, Cable, FileUp, FlaskConical, Gauge, MousePointer2, RotateCw, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { AppHeader } from "@/components/shell/AppHeader";
 import { benchAudio } from "@/lib/robotics/audio";
 import { COMPONENTS, COMPONENT_BY_ID } from "@/lib/robotics/catalog";
 import { removeCadModel, saveCadModel, useCadModelUrl } from "@/lib/robotics/cad-models";
 import { analyzeCircuit } from "@/lib/robotics/electrical";
-import { geometryOf } from "@/lib/robotics/geometry";
+import { geometryOf, WORLD } from "@/lib/robotics/geometry";
 import type { PlacedPart, Wire } from "@/lib/robotics/types";
 import { useBench, type BenchTool, type Fire } from "@/lib/store/bench";
 import { cn } from "@/lib/utils";
-import { BenchCanvas, WORLD } from "./BenchCanvas";
 import { CodePanel } from "./CodePanel";
 import { HazardOverlay } from "./HazardOverlay";
 import { InstrumentsPanel } from "./InstrumentsPanel";
 import { LibraryPanel } from "./LibraryPanel";
 
 const WIRE_COLORS = [
-  { id: "auto", label: "Auto", swatch: "conic-gradient(#ef4444 0 25%, #18181b 0 50%, #eab308 0 75%, #22c55e 0)" },
+  { id: "auto", label: "Auto", swatch: "conic-gradient(#ef4444 0 20%, #18181b 0 40%, #3b82f6 0 60%, #a855f7 0 80%, #eab308 0)" },
   { id: "#ef4444", label: "VCC", swatch: "#ef4444" },
   { id: "#18181b", label: "GND", swatch: "#18181b" },
   { id: "#eab308", label: "Sinal", swatch: "#eab308" },
-  { id: "#22c55e", label: "Dados", swatch: "#22c55e" },
-  { id: "#3b82f6", label: "Azul", swatch: "#3b82f6" },
+  { id: "#3b82f6", label: "I2C", swatch: "#3b82f6" },
+  { id: "#a855f7", label: "SPI", swatch: "#a855f7" },
+  { id: "#22c55e", label: "UART/dados", swatch: "#22c55e" },
   { id: "#f8fafc", label: "Branco", swatch: "#f8fafc" },
 ] as const;
 
@@ -124,9 +124,7 @@ export function BenchShell() {
   const selected = useBench((s) => s.selected);
   const wireColor = useBench((s) => s.wireColor);
   const muted = useBench((s) => s.muted);
-  const view = useBench((s) => s.view);
   const tool = useBench((s) => s.tool);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const alerted = useRef(new Set<string>());
 
   const analysis = useMemo(() => analyzeCircuit(parts, wires), [parts, wires]);
@@ -205,18 +203,11 @@ export function BenchShell() {
   const addAtCenter = (defId: string) => {
     const def = COMPONENT_BY_ID.get(defId);
     if (!def) return;
-    const el = scrollRef.current;
-    if (!el || useBench.getState().view === "3d") {
-      // 3D view: drop next to the existing build so it is visible from the current camera.
-      const placed = useBench.getState().parts;
-      const x = placed.length ? Math.min(WORLD.w - 300, Math.max(...placed.map((p) => p.x)) + 260) : 200;
-      const y = placed.length ? Math.min(...placed.map((p) => p.y)) : 200;
-      useBench.getState().addPart(defId, Math.round(x / 10) * 10, Math.round(y / 10) * 10);
-      return;
-    }
+    // "+" button: place it next to the existing build so it is visible from the current camera.
+    const placed = useBench.getState().parts;
     const g = geometryOf(def);
-    const x = Math.min(WORLD.w - g.w, el.scrollLeft + el.clientWidth / 2 - g.w / 2 + (Math.random() * 60 - 30));
-    const y = Math.min(WORLD.h - g.h, el.scrollTop + el.clientHeight / 2 - g.h / 2 + (Math.random() * 60 - 30));
+    const x = placed.length ? Math.min(WORLD.w - g.w, Math.max(...placed.map((p) => p.x)) + 260) : 200;
+    const y = placed.length ? Math.min(...placed.map((p) => p.y)) : 200;
     useBench.getState().addPart(defId, Math.round(x / 10) * 10, Math.round(y / 10) * 10);
   };
 
@@ -248,13 +239,6 @@ export function BenchShell() {
           <div className="flex flex-wrap items-center gap-2 border-b border-rim/70 px-3 py-2">
             <h1 className="mr-1 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-300">Bancada</h1>
             <span className={cn("rounded-md border px-2 py-0.5 font-mono text-[10px]", status.tone)}>{status.text}</span>
-            <div className="flex rounded-lg border border-rim p-0.5" role="radiogroup" aria-label="Vista">
-              {(["2d", "3d"] as const).map((v) => (
-                <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => useBench.getState().setView(v)} className={cn("flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase", view === v ? "bg-aether-500/30 text-zinc-100" : "text-zinc-500 hover:text-zinc-200")}>
-                  {v === "2d" ? <Square className="h-3 w-3" /> : <Box className="h-3 w-3" />} {v}
-                </button>
-              ))}
-            </div>
             <div className="flex rounded-lg border border-rim p-0.5" role="radiogroup" aria-label="Ferramenta">
               {TOOLS.map((t) => (
                 <button key={t.id} type="button" role="radio" aria-checked={tool === t.id} title={t.hint} onClick={() => useBench.getState().setTool(t.id)} className={cn("flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]", tool === t.id ? "bg-amber-500/25 text-amber-100" : "text-zinc-500 hover:text-zinc-200")}>
@@ -292,20 +276,29 @@ export function BenchShell() {
           </div>
 
           <div className="relative min-h-0 flex-1">
-            {view === "3d" ? (
-              <div className="absolute inset-0 bg-[#06070a]">
-                <Bench3D analysis={analysis} />
-              </div>
-            ) : (
-              <div ref={scrollRef} className="scroll-thin absolute inset-0 overflow-auto bg-[#07080b]">
-                <BenchCanvas analysis={analysis} />
-              </div>
-            )}
+            <div
+              className="absolute inset-0 bg-[#06070a]"
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes("application/x-aetheron-part")) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "copy";
+                }
+              }}
+              onDrop={(e) => {
+                const defId = e.dataTransfer.getData("application/x-aetheron-part");
+                if (!defId) return;
+                e.preventDefault();
+                // Same name as BENCH_DROP_EVENT in Bench3D (not imported: it would pull three.js out of the lazy chunk).
+                window.dispatchEvent(new CustomEvent("aetheron:bench-drop", { detail: { defId, clientX: e.clientX, clientY: e.clientY } }));
+              }}
+            >
+              <Bench3D analysis={analysis} />
+            </div>
             {parts.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
                 <div className="pointer-events-auto max-w-sm rounded-2xl border border-rim bg-panel/90 p-5 text-center">
                   <p className="text-sm font-semibold text-zinc-100">Monte seu circuito</p>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">Arraste componentes da biblioteca, ligue pinos arrastando de um pino a outro e solte módulos perto dos furos de um chassi para encaixá-los. O código C++ e ROS 2 aparece ao lado em tempo real.</p>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">Arraste componentes da biblioteca para a cena 3D, clique em um pino e depois em outro para ligar, e solte módulos perto dos furos de um chassi para encaixá-los. O código C++ e ROS 2 aparece ao lado em tempo real.</p>
                   <button type="button" className="btn-primary mx-auto mt-3" onClick={loadDemo}>
                     <FlaskConical className="h-4 w-4" /> Carregar exemplo
                   </button>
@@ -316,7 +309,7 @@ export function BenchShell() {
           </div>
           <InstrumentsPanel analysis={analysis} />
           <p className="border-t border-rim/70 px-3 py-1 text-[10px] text-zinc-500">
-            {view === "3d" ? "3D: clique em um pino e depois em outro para ligar · arraste peças · botão direito move a câmera" : "2D: arraste do pino para ligar"} · R gira a peça · Delete remove · Fios: vermelho = VCC, preto = GND, amarelo/verde = sinal/dados
+            Clique em um pino e depois em outro para ligar · arraste peças · botão direito move a câmera · R gira · Delete remove · Fios: vermelho VCC, preto GND, azul I2C, roxo SPI, verde UART, amarelo sinal
           </p>
         </section>
 

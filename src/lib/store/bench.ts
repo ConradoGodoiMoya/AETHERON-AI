@@ -22,7 +22,6 @@ export interface Fire {
 
 export type BenchTool = "select" | "meter" | "scope";
 export type MeterMode = "V" | "mA" | "continuity";
-export type BenchView = "2d" | "3d";
 
 export interface Toast {
   id: string;
@@ -37,7 +36,6 @@ interface BenchState {
   selected: { type: "part" | "wire"; id: string } | null;
   wireColor: string;
   muted: boolean;
-  view: BenchView;
   tool: BenchTool;
   meterMode: MeterMode;
   probes: { red: PinRef | null; black: PinRef | null };
@@ -52,7 +50,6 @@ interface BenchState {
   addPart: (defId: string, x: number, y: number) => string;
   movePart: (uid: string, x: number, y: number) => void;
   rotatePart: (uid: string) => void;
-  setView: (view: BenchView) => void;
   setTool: (tool: BenchTool) => void;
   setMeterMode: (mode: MeterMode) => void;
   /** Pin clicked with an instrument tool: places the next multimeter probe or the scope probe. */
@@ -86,7 +83,6 @@ export const useBench = create<BenchState>()(
       selected: null,
       wireColor: "auto",
       muted: false,
-      view: "2d",
       tool: "select",
       meterMode: "V",
       probes: { red: null, black: null },
@@ -104,7 +100,6 @@ export const useBench = create<BenchState>()(
       },
       movePart: (id, x, y) => set((s) => ({ parts: s.parts.map((p) => (p.uid === id ? { ...p, x, y } : p)) })),
       rotatePart: (id) => set((s) => ({ parts: s.parts.map((p) => (p.uid === id ? { ...p, rot: ((p.rot ?? 0) + 90) % 360 } : p)) })),
-      setView: (view) => set({ view }),
       setTool: (tool) => set({ tool }),
       setMeterMode: (meterMode) => set({ meterMode }),
       probePin: (ref) =>
@@ -176,7 +171,7 @@ export const useBench = create<BenchState>()(
       name: "aetheron-bench-v1",
       storage: createJSONStorage(() => localStorage),
       // The incident lifecycle is never restored: a reload starts calm, with burnt parts still burnt.
-      partialize: (s) => ({ parts: s.parts, wires: s.wires, wireColor: s.wireColor, muted: s.muted, view: s.view, meterMode: s.meterMode }),
+      partialize: (s) => ({ parts: s.parts, wires: s.wires, wireColor: s.wireColor, muted: s.muted, meterMode: s.meterMode }),
     },
   ),
 );

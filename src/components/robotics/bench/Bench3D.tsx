@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Grid, Html, Lightformer, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { benchAudio } from "@/lib/robotics/audio";
 import { COMPONENT_BY_ID } from "@/lib/robotics/catalog";
 import { autoWireColor, type Analysis } from "@/lib/robotics/electrical";
-import { geometryOf, placedPin, type PinPoint } from "@/lib/robotics/geometry";
+import { geometryOf, placedPin, WORLD, type PinPoint } from "@/lib/robotics/geometry";
 import { snapPlacement } from "@/lib/robotics/placement";
 import type { ComponentDef, PinRef, PlacedPart } from "@/lib/robotics/types";
 import { useBench } from "@/lib/store/bench";
@@ -22,12 +22,20 @@ function pinWorld(part: PlacedPart, def: ComponentDef, pinId: string): { pos: TH
   return p ? { pos: new THREE.Vector3(p.x * S, topHeight(def), p.y * S), side: p.side } : null;
 }
 
+/**
+ * Jumper wire under gravity: it leaves each pin upward and outward (stiff connector housing),
+ * then sags in the middle proportionally to its length, resting just above the bench at most.
+ */
 function bezier(a: THREE.Vector3, aSide: PinPoint["side"], b: THREE.Vector3, bSide: PinPoint["side"]): THREE.CubicBezierCurve3 {
   const dist = a.distanceTo(b);
-  const lift = 0.25 + dist * 0.18;
-  const reach = Math.min(1.2, 0.2 + dist * 0.25);
-  const c1 = a.clone().add(new THREE.Vector3(OUT[aSide][0] * reach, lift, OUT[aSide][1] * reach));
-  const c2 = b.clone().add(new THREE.Vector3(OUT[bSide][0] * reach, lift, OUT[bSide][1] * reach));
+  const reach = Math.min(1.1, 0.18 + dist * 0.22);
+  const rise = 0.22;
+  const sag = Math.min(1.4, dist * 0.32);
+  const floor = 0.03;
+  const c1 = a.clone().add(new THREE.Vector3(OUT[aSide][0] * reach, rise - sag, OUT[aSide][1] * reach));
+  const c2 = b.clone().add(new THREE.Vector3(OUT[bSide][0] * reach, rise - sag, OUT[bSide][1] * reach));
+  c1.y = Math.max(floor, c1.y);
+  c2.y = Math.max(floor, c2.y);
   return new THREE.CubicBezierCurve3(a, c1, c2, b);
 }
 
@@ -222,6 +230,43 @@ function ExtinguisherModel({ cursor }: { cursor: React.MutableRefObject<THREE.Ve
 
 // ── Scene ─────────────────────────────────────────────────────────
 
+/** Event fired by the bench container when a library item is dropped on the 3D canvas. */
+export const BENCH_DROP_EVENT = "aetheron:bench-drop";
+export type BenchDropDetail = { defId: string; clientX: number; clientY: number };
+
+/** Places library drops exactly under the cursor, on the bench plane. */
+function DropTarget() {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const raycaster = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const onDrop = (e: Event) => {
+      const { defId, clientX, clientY } = (e as CustomEvent<BenchDropDetail>).detail;
+      const def = COMPONENT_BY_ID.get(defId);
+      if (!def) return;
+      const rect = gl.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+      if (!hit) return;
+      const g = geometryOf(def);
+      const state = useBench.getState();
+      const x = Math.min(WORLD.w - g.w, Math.max(0, Math.round(hit.x / S - g.w / 2)));
+      const y = Math.min(WORLD.h - g.h, Math.max(0, Math.round(hit.z / S - g.h / 2)));
+      const uid = state.addPart(defId, x, y);
+      const part = useBench.getState().parts.find((p) => p.uid === uid);
+      if (!part) return;
+      const placed = snapPlacement(part, part.x, part.y, useBench.getState().parts);
+      useBench.getState().movePart(uid, placed.x, placed.y);
+      if (placed.mounted) benchAudio.click();
+    };
+    window.addEventListener(BENCH_DROP_EVENT, onDrop);
+    return () => window.removeEventListener(BENCH_DROP_EVENT, onDrop);
+  }, [camera, gl]);
+  return null;
+}
+
 function Part3D({
   part,
   def,
@@ -334,12 +379,12 @@ function Scene({ analysis }: { analysis: Analysis }) {
   }, [analysis.hazards]);
   const faulty = useMemo(() => new Set([...analysis.hazards.filter((h) => h.severity === "severe").flatMap((h) => h.wires), ...(incident?.wires ?? [])]), [analysis.hazards, incident]);
 
-  // Frame the parts once when the 3D view opens.
+  // Frame the build once when the scene opens (an empty bench frames its default work zone).
   const framed = useRef(false);
   useEffect(() => {
-    if (framed.current || parts.length === 0 || !controls.current) return;
-    const xs = parts.map((p) => p.x);
-    const ys = parts.map((p) => p.y);
+    if (framed.current || !controls.current) return;
+    const xs = parts.length ? parts.map((p) => p.x) : [200, 700];
+    const ys = parts.length ? parts.map((p) => p.y) : [150, 600];
     const cx = ((Math.min(...xs) + Math.max(...xs)) / 2 + 100) * S;
     const cz = ((Math.min(...ys) + Math.max(...ys)) / 2 + 60) * S;
     controls.current.target.set(cx, 0, cz);
@@ -526,6 +571,7 @@ function Scene({ analysis }: { analysis: Analysis }) {
         </mesh>
       )}
 
+      <DropTarget />
       <Effects cursor={cursor} spraying={spraying} />
       {phase === "fire" && <ExtinguisherModel cursor={cursor} />}
 

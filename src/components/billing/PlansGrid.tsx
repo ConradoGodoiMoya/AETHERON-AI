@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { formatPrice, PLANS, type PlanId } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 
@@ -8,12 +8,15 @@ export function PlansGrid({
   currentPlan,
   onChoose,
   ctaHref,
+  busyPlan,
 }: {
   currentPlan?: PlanId;
   /** Modal mode: called when a plan button is clicked. */
   onChoose?: (plan: PlanId) => void;
   /** Landing mode: plan buttons link here (e.g. /register). */
   ctaHref?: string;
+  /** Plan whose checkout is being created (shows a spinner and locks the buttons). */
+  busyPlan?: PlanId;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -57,7 +60,8 @@ export function PlansGrid({
               ))}
             </ul>
             {onChoose ? (
-              <button type="button" className={buttonClass} onClick={() => onChoose(plan.id)} disabled={current}>
+              <button type="button" className={buttonClass} onClick={() => onChoose(plan.id)} disabled={current || busyPlan !== undefined}>
+                {busyPlan === plan.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {label}
               </button>
             ) : (

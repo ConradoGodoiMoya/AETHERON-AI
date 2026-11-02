@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, Cpu, LayoutTemplate, Zap } from "lucide-react";
+import { ArrowRight, Bot, CheckCircle2, Cpu, LayoutTemplate, X, Zap } from "lucide-react";
 import { BrandSymbol } from "@/components/brand/Brand";
 import { AppHeader } from "@/components/shell/AppHeader";
 import { PLANS } from "@/lib/billing/plans";
@@ -19,11 +20,38 @@ export function Dashboard() {
   const openUpgrade = useCredits((s) => s.openUpgrade);
   const plan = PLANS.find((p) => p.id === balance?.plan);
   const pct = balance ? Math.round((balance.remaining / Math.max(1, balance.monthly)) * 100) : 0;
+  const [checkout, setCheckout] = useState<"success" | "cancel" | null>(null);
+
+  // Back from Stripe Checkout: show the outcome and poll the balance while the webhook lands
+  // (card is instant; Pix confirms in seconds; boleto takes up to 3 business days).
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("checkout");
+    if (status !== "success" && status !== "cancel") return;
+    setCheckout(status);
+    window.history.replaceState(null, "", "/dashboard");
+    if (status !== "success") return;
+    const refresh = useCredits.getState().refresh;
+    const timers = [1500, 4000, 9000, 20000].map((ms) => window.setTimeout(() => void refresh(), ms));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, []);
 
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+        {checkout && (
+          <div role="status" className={`mb-6 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${checkout === "success" ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-100" : "border-rim bg-panel/70 text-zinc-300"}`}>
+            {checkout === "success" && <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />}
+            <p className="flex-1">
+              {checkout === "success"
+                ? "Pagamento recebido! Cartão e carteiras liberam os créditos na hora; Pix em instantes; boleto após a compensação (até 3 dias úteis)."
+                : "Pagamento cancelado. Nada foi cobrado."}
+            </p>
+            <button type="button" onClick={() => setCheckout(null)} className="text-zinc-400 hover:text-zinc-100" aria-label="Fechar aviso">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-4">
           <BrandSymbol size={56} glow />
           <div>

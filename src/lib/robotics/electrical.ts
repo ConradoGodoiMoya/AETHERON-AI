@@ -276,13 +276,15 @@ export function analyzeCircuit(parts: PlacedPart[], wires: Wire[]): Analysis {
   return { nets, hazards: ordered, powered, labels, pinVolts, netOfPin };
 }
 
-/** Wire colour by electrical role: VCC red, GND black, data green, other signals yellow. */
+/** Wire colour by electrical role: VCC red, GND black, I2C blue, SPI purple, UART/1-Wire/CAN green, other signals yellow. */
 export function autoWireColor(a: PinDef | undefined, b: PinDef | undefined): string {
   const kinds = [a?.kind, b?.kind];
   if (kinds.includes("ground")) return "#18181b";
   if (kinds.includes("power_out") || kinds.includes("power_in")) return "#ef4444";
   if (kinds.includes("motor")) return "#f97316";
   const bus = a?.bus ?? b?.bus;
-  if (bus && /i2c|spi|uart|onewire|can|rs485/.test(bus)) return "#22c55e";
+  if (bus?.startsWith("i2c")) return "#3b82f6";
+  if (bus?.startsWith("spi")) return "#a855f7";
+  if (bus && /uart|onewire|can|rs485/.test(bus)) return "#22c55e";
   return "#eab308";
 }

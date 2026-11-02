@@ -15,6 +15,8 @@ export interface Geometry {
 }
 
 export const GRID = 10;
+/** Bench working area in layout units; the 3D scene maps 100 layout units to 1 world unit. */
+export const WORLD = { w: 2400, h: 1600 };
 const PITCH = 16;
 const cache = new Map<string, Geometry>();
 

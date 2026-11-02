@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { RECHARGE_PACKS, type CreditBalance, type RechargePack } from "@/lib/billing/plans";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { applyRecharge, LOCAL_USER_ID } from "./credits";
+import { applyRecharge, LOCAL_USER_ID, type PaymentMethodKind } from "./credits";
 import { serverEnv } from "./env";
 
 /**
@@ -65,7 +65,7 @@ export async function processPaidTopUp(input: {
   pack: RechargePack;
   /** Amount actually paid, when the gateway reports it; must match the pack price. */
   amountCents: number | null;
-  method: "pix" | "card";
+  method: PaymentMethodKind;
 }): Promise<TopUpResult> {
   if (input.amountCents !== null && input.amountCents !== input.pack.priceCents) {
     return { outcome: "rejected", status: 422, error: "Valor pago não corresponde ao pacote." };

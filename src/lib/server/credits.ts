@@ -68,13 +68,16 @@ export async function consumeCredit(auth: AuthContext, reason: string, reference
   return adminBalance(auth.user.id);
 }
 
+/** How a top-up was paid (Apple Pay / Google Pay are recorded as "wallet"). */
+export type PaymentMethodKind = "pix" | "card" | "boleto" | "wallet";
+
 export interface RechargeInput {
   paymentId: string;
   userId: string;
   packageId: string;
   credits: number;
   amountCents: number;
-  method: "pix" | "card";
+  method: PaymentMethodKind;
 }
 
 /**
