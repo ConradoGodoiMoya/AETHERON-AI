@@ -147,6 +147,13 @@ async function grantPack(paymentIntentId: string, metadata: Stripe.Metadata | nu
   return { status: result.outcome, detail: `${result.creditsAdded} créditos` };
 }
 
+/** Period end: on the subscription up to API 2025-02, on its items from 2025-03 on. */
+function periodEnd(sub: Stripe.Subscription): string | null {
+  const items = (sub as unknown as { items?: { data?: { current_period_end?: number }[] } }).items?.data ?? [];
+  const seconds = sub.current_period_end ?? items.map((i) => i.current_period_end).find((v): v is number => typeof v === "number");
+  return seconds ? new Date(seconds * 1000).toISOString() : null;
+}
+
 async function upsertSubscription(sub: Stripe.Subscription): Promise<void> {
   const userId = sub.metadata.userId;
   const plan = sub.metadata.planId;
@@ -158,15 +165,33 @@ async function upsertSubscription(sub: Stripe.Subscription): Promise<void> {
       user_id: userId,
       plan,
       status: sub.status,
-      current_period_end: sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null,
+      current_period_end: periodEnd(sub),
       cancel_at_period_end: sub.cancel_at_period_end,
       updated_at: new Date().toISOString(),
     });
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Subscription of an invoice in any webhook API version: up to 2025-02 it is `invoice.subscription`;
+ * from 2025-03 ("basil") on it moved to `invoice.parent.subscription_details.subscription` and the
+ * invoice lines. Webhook endpoints send payloads in their own API version, not the SDK's.
+ */
+function invoiceSubscription(invoice: Stripe.Invoice): string | Stripe.Subscription | null {
+  if (invoice.subscription) return invoice.subscription;
+  const loose = invoice as unknown as {
+    parent?: { subscription_details?: { subscription?: string | null } | null } | null;
+    lines?: { data?: { parent?: { subscription_item_details?: { subscription?: string | null } | null } | null; subscription?: string | null }[] };
+  };
+  return (
+    loose.parent?.subscription_details?.subscription ??
+    loose.lines?.data?.map((l) => l.parent?.subscription_item_details?.subscription ?? l.subscription).find((s): s is string => !!s) ??
+    null
+  );
+}
+
 async function applyInvoice(invoice: Stripe.Invoice): Promise<WebhookOutcome> {
-  const subRef = invoice.subscription;
+  const subRef = invoiceSubscription(invoice);
   if (!subRef) return { status: "ignored", detail: "fatura sem assinatura" };
   const sub = typeof subRef === "string" ? await requireStripe().subscriptions.retrieve(subRef) : subRef;
   const userId = sub.metadata.userId;
