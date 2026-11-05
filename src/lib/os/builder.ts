@@ -99,6 +99,14 @@ function sqlDiagnostics(content: string): Diagnostic[] {
   if (depth > 0) out.push({ line, column: 1, message: `${depth} parêntese(s) sem fechamento.` });
   const trimmed = code.trim();
   if (trimmed && !trimmed.endsWith(";")) out.push({ line, column: 1, message: "Última instrução SQL sem ';'." });
+  // Postgres runs the file in order: a table referenced before its creation fails the whole migration.
+  const createdAt = new Map([...code.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?(\w+)"?/gi)].map((m) => [m[1].toLowerCase(), m.index]));
+  for (const ref of code.matchAll(/references\s+(?:public\.)?"?(\w+)"?/gi)) {
+    const created = createdAt.get(ref[1].toLowerCase());
+    if (created !== undefined && ref.index < created) {
+      out.push({ line: code.slice(0, ref.index).split("\n").length, column: 1, message: `A tabela "${ref[1]}" é referenciada antes de ser criada. Crie cada tabela depois das tabelas que ela referencia.` });
+    }
+  }
   return out;
 }
 
@@ -107,11 +115,17 @@ function sqlDiagnostics(content: string): Diagnostic[] {
  * code") mean the file is not finished. Only comments are inspected, never strings or JSX text.
  */
 const PLACEHOLDER_COMMENT =
-  /^\s*(?:\/\/|\/\*+|\*|--|#)\s*(?:.*\b(?:TODO|FIXME|XXX|HACK)\b|\.{3}\s*$|\.{3}\s*\*\/|.*\b(?:rest of (?:the )?code|restante do c[óo]digo|implement(?:e|ar)? (?:aqui|here)|your code here|seu c[óo]digo aqui|add (?:more|logic) here|adicione (?:mais|a l[óo]gica) aqui)\b)/i;
+  /^\s*(?:\/\/|\/\*+|\*|--|#)\s*(?:.*\b(?:TODO|FIXME|XXX|HACK)\b|\.{3}(?:\s|\*\/|$)|.*\b(?:handle other|then define and call|rest of (?:the )?code|restante do c[óo]digo|implement(?:e|ar)? (?:aqui|here)|your code here|seu c[óo]digo aqui|add (?:more|logic) here|adicione (?:mais|a l[óo]gica) aqui)\b)/i;
 
-function placeholderDiagnostics(content: string): Diagnostic[] {
+/** Strict typing gate: `any` is not allowed in generated TypeScript. */
+const ANY_TYPE = /(?::\s*any\b(?!\w)|\bas\s+any\b|<any>|\bany\[\])/;
+
+function placeholderDiagnostics(content: string, typed = false): Diagnostic[] {
   const out: Diagnostic[] = [];
   content.split("\n").forEach((line, i) => {
+    if (typed && out.length < 5 && ANY_TYPE.test(line) && !/^\s*(\/\/|\*)/.test(line)) {
+      out.push({ line: i + 1, column: 1, message: `Tipo "any" não é permitido: "${line.trim().slice(0, 80)}". Use o tipo inferido do schema Zod.` });
+    }
     if (out.length < 5 && PLACEHOLDER_COMMENT.test(line)) {
       out.push({ line: i + 1, column: 1, message: `Marcador de pendência/código omitido: "${line.trim().slice(0, 80)}". Escreva a implementação completa.` });
     }
@@ -119,9 +133,86 @@ function placeholderDiagnostics(content: string): Diagnostic[] {
   return out;
 }
 
+/** Known mistakes that break the customer's build or leave a form unusable, with the fix to apply. */
+const FORM_RULES: { test: (path: string, content: string) => boolean; pattern: RegExp; message: string }[] = [
+  {
+    test: (p) => /\.tsx?$/.test(p),
+    pattern: /z\.enum\(\s*(?:\[[^\]]*\]|\w+)\s*,\s*["'`]/g,
+    message: 'z.enum não aceita string como segundo argumento. Use z.enum([...], { message: "..." }).',
+  },
+  {
+    test: (p) => p.startsWith("lib/validation/"),
+    pattern: /z\.(?:coerce\.)?date\(/g,
+    message: 'Data de formulário é texto: use z.string().min(1, "Informe a data.") e Input type="date" ou "datetime-local".',
+  },
+  {
+    test: (p) => p.endsWith(".tsx"),
+    pattern: /valueAsDate/g,
+    message: "Não use valueAsDate: a data do formulário é texto e o schema usa z.string().",
+  },
+  {
+    test: (p) => p.endsWith(".tsx"),
+    pattern: /<Input\b(?![^>]*type=["']hidden["'])[^>]*register\(\s*["']\w+_id["']/g,
+    message: "Campo de relação (_id) não é digitado: use Select com as opções vindas do banco, mostrando o nome.",
+  },
+  {
+    test: (p) => p.endsWith(".tsx"),
+    pattern: /<Td\b[^>]*>\s*\{\s*\w+\.\w+_id\s*\}/g,
+    message: 'A listagem não mostra ids: selecione a relação, como .select("id, clientes(nome)"), e mostre o nome.',
+  },
+  {
+    test: (p) => /\.tsx?$/.test(p),
+    pattern: /\.from\(\s*["'](?:users|memberships)["']|\.select\([^)]*\b(?:users|memberships)\s*\(/g,
+    message: "Pessoas do negócio (profissional, mecânico, professor) são uma tabela do domínio com nome e tela própria. Não consulte users nem memberships.",
+  },
+  {
+    test: (_, content) => /^\s*["']use server["']/.test(content),
+    pattern: /^export\s+(?:const|let|var|class|default|function)\b/gm,
+    message: 'Arquivo "use server" só pode exportar funções async e tipos. Mova constantes e schemas para lib/validation.',
+  },
+  {
+    test: (p, content) => p.endsWith(".tsx") && !/^\s*["']use client["']/.test(content),
+    pattern: /\b(?:useState|useEffect|useForm|useRouter|useTransition|useRef)\(/g,
+    message: 'Hooks só funcionam em componente cliente: coloque "use client" na primeira linha ou mova para um formulário separado.',
+  },
+  {
+    test: (p) => /(^|\/)page\.tsx$/.test(p),
+    pattern: /^export\s+(?:async\s+)?(?:function|const)\s+(?!metadata\b|generateMetadata\b|dynamic\b|revalidate\b)\w+/gm,
+    message: "Uma page.tsx só exporta o componente padrão e metadata. Mova o resto para outro arquivo.",
+  },
+];
+
+function formRuleDiagnostics(path: string, content: string): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const rule of FORM_RULES) {
+    if (!rule.test(path, content)) continue;
+    for (const match of content.matchAll(rule.pattern)) {
+      out.push({ line: content.slice(0, match.index).split("\n").length, column: 1, message: rule.message });
+    }
+  }
+  if (path.endsWith(".tsx")) {
+    // Without generated types a relation is typed as a list, so direct access does not compile.
+    const relations = [...content.matchAll(/\.select\(\s*["'`]([^"'`]*)["'`]/g)].flatMap((s) => [...s[1].matchAll(/(?:(\w+):)?(\w+)(?:!\w+)?\s*\(/g)].map((r) => r[1] ?? r[2]));
+    for (const relation of new Set(relations)) {
+      const direct = new RegExp(`\\.${relation}(?:\\??\\.(?!map\\b|length\\b|filter\\b|reduce\\b|some\\b|find\\b|forEach\\b|flatMap\\b)\\w|\\??\\.?\\[0\\])`);
+      const match = direct.exec(content);
+      if (match) {
+        out.push({ line: content.slice(0, match.index).split("\n").length, column: 1, message: `Leia a relação com one(): one(x.${relation})?.campo, importando one de "@/lib/utils".` });
+      }
+    }
+  }
+  return out;
+}
+
+/** Stands in for a file's body in the prompt history; must never end up in a real file. */
+export const SAVED_MARKER = "[conteúdo já salvo no projeto]";
+
 export function validateGeneratedFile(path: string, content: string): Diagnostic[] {
+  if (content.includes(SAVED_MARKER)) {
+    return [{ line: 1, column: 1, message: `O arquivo contém o marcador "${SAVED_MARKER}" do histórico. Escreva o conteúdo completo.` }];
+  }
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (SCRIPT_EXTENSIONS.has(ext)) return [...syntaxDiagnostics(content, path), ...placeholderDiagnostics(content)].slice(0, 10);
+  if (SCRIPT_EXTENSIONS.has(ext)) return [...syntaxDiagnostics(content, path), ...placeholderDiagnostics(content, ext === "ts" || ext === "tsx"), ...formRuleDiagnostics(path, content)].slice(0, 10);
   if (ext === "json") return jsonDiagnostics(content);
   if (ext === "html") return htmlDiagnostics(content, path);
   if (ext === "sql") return [...sqlDiagnostics(content), ...placeholderDiagnostics(content)].slice(0, 10);

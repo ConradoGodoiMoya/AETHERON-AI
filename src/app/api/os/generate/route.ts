@@ -19,6 +19,9 @@ const requestSchema = z.object({
   errors: z.array(z.string().max(2000)).max(20).default([]),
   /** "hardware" = Robótica: CAD + firmware first; software only when asked. */
   workspace: z.enum(["saas", "hardware"]).default("saas"),
+  /** Automatic continuation of a build that stopped at the time budget (see generator). */
+  continueBuild: z.boolean().default(false),
+  screens: z.array(z.string().max(120)).max(40).optional(),
   // Local mode only: the client is the source of truth for files and history.
   files: z.array(osFileSchema).max(OS_LIMITS.maxFiles).default([]),
   history: z
@@ -73,25 +76,26 @@ export async function POST(req: Request) {
         files = [];
         history = [];
       }
-      await insertOsMessage(db, { project_id: projectId, role: "user", content: body.prompt });
+      if (!body.continueBuild) await insertOsMessage(db, { project_id: projectId, role: "user", content: body.prompt });
     } catch (err) {
       console.error("[api/os/generate] load", err);
       return NextResponse.json({ error: "Falha ao carregar o projeto." }, { status: 500 });
     }
   }
 
-  const outcome: OsRunOutcome = { summary: "", blueprint: null, written: new Map(), deleted: new Set(), thoughts: "" };
+  const outcome: OsRunOutcome = { summary: "", blueprint: null, written: new Map(), deleted: new Set(), thoughts: "", partial: false, incomplete: false };
 
   async function* events(): AsyncGenerator<OsStreamEvent> {
     yield { type: "project", projectId };
     let failed = false;
     try {
-      for await (const event of streamOsGeneration({ prompt: body.prompt, files, errors: body.errors, history, workspace: body.workspace, signal: req.signal }, outcome)) {
+      for await (const event of streamOsGeneration({ prompt: body.prompt, files, errors: body.errors, history, workspace: body.workspace, continueBuild: body.continueBuild, screens: body.screens, signal: req.signal }, outcome)) {
         if (event.type === "error") failed = true;
         yield event;
       }
-      // One credit per completed generation that actually produced or changed files.
-      if (!failed && (outcome.written.size > 0 || outcome.deleted.size > 0) && auth) {
+      // One credit per completed generation that produced or changed files: the parts of a long
+      // build are charged once, when it finishes.
+      if (!failed && !outcome.partial && !outcome.incomplete && (outcome.written.size > 0 || outcome.deleted.size > 0 || body.continueBuild) && auth) {
         try {
           const balance = await consumeCredit(auth, body.workspace === "hardware" ? "robotica" : "saas", projectId);
           yield { type: "credits", ...balance };
@@ -110,7 +114,7 @@ export async function POST(req: Request) {
             written: [...outcome.written.values()],
             deleted: [...outcome.deleted],
             blueprint: outcome.blueprint,
-            status: failed ? "error" : "ready",
+            status: failed ? "error" : outcome.partial ? "generating" : "ready",
           });
           await insertOsMessage(auth.supabase, {
             project_id: projectId,

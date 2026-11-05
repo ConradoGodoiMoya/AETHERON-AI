@@ -5,6 +5,8 @@ import { HttpError, postSSE } from "@/lib/sse-client";
 import { useCredits } from "@/lib/store/credits";
 import type { OsStore } from "@/lib/store/os";
 
+const MAX_BUILD_PARTS = 8;
+
 // One in-flight generation per workspace store.
 const controllers = new WeakMap<OsStore, AbortController>();
 
@@ -30,70 +32,82 @@ export async function runGeneration(store: OsStore, prompt: string, errors: stri
   const controller = new AbortController();
   controllers.set(store, controller);
   try {
-    await postSSE<OsStreamEvent>(
-      "/api/os/generate",
-      {
-        projectId: s.projectId,
-        prompt,
-        errors,
-        workspace: s.workspace,
-        // Ignored by the server when authenticated (it reads from the database).
-        ...(s.auth.mode === "authenticated" ? {} : { files: Object.values(s.files), history }),
-      },
-      (event) => {
-        const os = store.getState();
-        switch (event.type) {
-          case "project":
-            if (event.projectId) os.setProjectId(event.projectId);
-            break;
-          case "status":
-            os.setStatus(event.status);
-            break;
-          case "thought_start":
-            os.appendThought("\n");
-            break;
-          case "thought_delta":
-            os.appendThought(event.text);
-            break;
-          case "text_delta":
-            os.appendMessage(replyId, event.text);
-            break;
-          case "blueprint":
-            os.setBlueprint(event.blueprint);
-            break;
-          case "file_start":
-            os.setWriting(event.path);
-            break;
-          case "file":
-            os.writeFile(event.file);
-            os.setWriting(null);
-            break;
-          case "file_delete":
-            os.deleteFile(event.path);
-            break;
-          case "heal":
-            os.pushIssue({
-              level: "warn",
-              message: event.accepted
-                ? `[auto-correção] ${event.path} aceito após ${event.attempt} tentativas, ainda com avisos:\n${event.diagnostics}`
-                : `[auto-correção] ${event.path} reprovado na validação (tentativa ${event.attempt}) — reescrevendo:\n${event.diagnostics}`,
-            });
-            break;
-          case "audit":
-            os.setAudit(event.items);
-            break;
-          case "credits":
-            useCredits.getState().setBalance({ plan: event.plan, remaining: event.remaining, monthly: event.monthly });
-            break;
-          case "done":
-            os.patchMessage(replyId, { content: event.summary || "Concluído.", changedPaths: event.changedPaths });
-            break;
-          case "error":
-            throw new Error(event.message);
-        }
-      },
-      controller.signal,
-    );
+    // A long build arrives in parts (each request stops before the hosting time limit): keep going
+    // until the server says it finished. The user sees one continuous generation.
+    let continueBuild = false;
+    for (let part = 0; part < MAX_BUILD_PARTS; part++) {
+      let partial = false;
+      const current = store.getState();
+      await postSSE<OsStreamEvent>(
+        "/api/os/generate",
+        {
+          projectId: current.projectId,
+          prompt,
+          errors,
+          workspace: current.workspace,
+          continueBuild,
+          screens: current.blueprint?.screens,
+          // Ignored by the server when authenticated (it reads from the database).
+          ...(current.auth.mode === "authenticated" ? {} : { files: Object.values(current.files), history }),
+        },
+        (event) => {
+          const os = store.getState();
+          switch (event.type) {
+            case "project":
+              if (event.projectId) os.setProjectId(event.projectId);
+              break;
+            case "status":
+              os.setStatus(event.status);
+              break;
+            case "thought_start":
+              os.appendThought("\n");
+              break;
+            case "thought_delta":
+              os.appendThought(event.text);
+              break;
+            case "text_delta":
+              os.appendMessage(replyId, event.text);
+              break;
+            case "blueprint":
+              os.setBlueprint(event.blueprint);
+              break;
+            case "file_start":
+              os.setWriting(event.path);
+              break;
+            case "file":
+              os.writeFile(event.file);
+              os.setWriting(null);
+              break;
+            case "file_delete":
+              os.deleteFile(event.path);
+              break;
+            case "heal":
+              os.pushIssue({
+                level: "warn",
+                message: event.accepted
+                  ? `[auto-correção] ${event.path} aceito após ${event.attempt} tentativas, ainda com avisos:\n${event.diagnostics}`
+                  : `[auto-correção] ${event.path} reprovado na validação (tentativa ${event.attempt}) — reescrevendo:\n${event.diagnostics}`,
+              });
+              break;
+            case "audit":
+              os.setAudit(event.items);
+              break;
+            case "credits":
+              useCredits.getState().setBalance({ plan: event.plan, remaining: event.remaining, monthly: event.monthly });
+              break;
+            case "done":
+              partial = event.partial === true;
+              os.patchMessage(replyId, { content: event.summary || "Concluído.", changedPaths: event.changedPaths });
+              break;
+            case "error":
+              throw new Error(event.message);
+          }
+        },
+        controller.signal,
+      );
+      if (!partial) break;
+      continueBuild = true;
+    }
     store.getState().setStatus("idle");
   } catch (err) {
     const os = store.getState();

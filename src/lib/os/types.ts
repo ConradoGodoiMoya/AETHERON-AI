@@ -54,7 +54,7 @@ export type OsStreamEvent =
   | { type: "audit"; items: OsAuditItem[] }
   /** Balance after the credit for this generation was debited. */
   | { type: "credits"; plan: "free" | "starter" | "pro" | "enterprise"; remaining: number; monthly: number }
-  | { type: "done"; summary: string; changedPaths: string[]; mock?: boolean }
+  | { type: "done"; summary: string; changedPaths: string[]; mock?: boolean; /** Stopped at the time budget; the client continues it. */ partial?: boolean; /** Ended with items missing: not charged. */ incomplete?: boolean }
   | { type: "error"; message: string };
 
 /** The file the live preview renders. */

@@ -69,7 +69,7 @@ export async function insertOsMessage(
 export async function commitGeneration(
   db: SupabaseClient,
   projectId: string,
-  changes: { written: OsFile[]; deleted: string[]; blueprint: OsBlueprint | null; status: "ready" | "error" },
+  changes: { written: OsFile[]; deleted: string[]; blueprint: OsBlueprint | null; status: "ready" | "error" | "generating" },
 ) {
   const project = await getProject(db, projectId);
   const revision = (project?.revision ?? 0) + 1;

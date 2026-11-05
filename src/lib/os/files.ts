@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const OS_LIMITS = {
-  maxFiles: 80,
+  maxFiles: 120,
   maxFileBytes: 200_000,
   maxPathLength: 160,
 };
