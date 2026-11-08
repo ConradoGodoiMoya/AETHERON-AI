@@ -269,13 +269,6 @@ export const CAD_SPEC_JSON_SCHEMA = {
   required: ["name", "parts"],
 };
 
-/** Detects requests that involve a physical product, so the pipeline asks for a CAD spec. */
-export function wantsHardware(prompt: string): boolean {
-  return /\b(rob[ôo]s?|robot|hardware|carca[çc]a|chassi|chassis|gabinete|case|inv[óo]lucro|drone|bra[çc]o rob[óo]tico|garra|sensor(es)?|arduino|raspberry|esp32|impress[ãa]o 3d|3d print|dispositivo|iot|enclosure|housing|firmware)\b/i.test(
-    prompt,
-  );
-}
-
 export function cadSlug(name: string): string {
   return (
     name

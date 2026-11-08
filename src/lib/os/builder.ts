@@ -166,6 +166,16 @@ const FORM_RULES: { test: (path: string, content: string) => boolean; pattern: R
     message: "Pessoas do negócio (profissional, mecânico, professor) são uma tabela do domínio com nome e tela própria. Não consulte users nem memberships.",
   },
   {
+    test: (p) => /\.tsx?$/.test(p),
+    pattern: /revalidatePath\(\s*["'`][^"'`)]*\?/g,
+    message: 'revalidatePath recebe só o caminho, sem query: revalidatePath("/encomendas").',
+  },
+  {
+    test: (p) => /\.tsx?$/.test(p),
+    pattern: /\.rpc\(\s*["'`]\w*(?:baixa|estoque|saldo|vaga)\w*/gi,
+    message: "O saldo muda em gatilhos do banco, não por RPC: a Server Action só grava o item, como no exemplo. Chamar a RPC baixaria o saldo duas vezes.",
+  },
+  {
     test: (_, content) => /^\s*["']use server["']/.test(content),
     pattern: /^export\s+(?:const|let|var|class|default|function)\b/gm,
     message: 'Arquivo "use server" só pode exportar funções async e tipos. Mova constantes e schemas para lib/validation.',

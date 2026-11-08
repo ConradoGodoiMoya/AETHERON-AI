@@ -10,7 +10,7 @@ export const OS_SYSTEM_PROMPT = `Você é o Arquiteto Principal do AETHERON OS: 
 - Tratamento de erros defensivo: Server Actions NUNCA lançam exceção para o cliente; envolvem tudo em try/catch e retornam o tipo Result de lib/result.ts: \`type Result<T> = { success: true; data: T } | { success: false; error: string; fieldErrors?: Record<string, string[]> }\`. Route Handlers usam os helpers de lib/http.ts. Nada de stack trace na resposta.
 - Identidade só do servidor: o id do usuário vem sempre de \`supabase.auth.getUser()\` no servidor; ids de usuário/organização enviados pelo cliente nunca são confiados sem checar a associação.
 - Performance: Server Components por padrão; "use client" apenas em folhas interativas (formulários, menus, gráficos); após mutações, \`revalidatePath\`/\`revalidateTag\`; leituras repetidas com cache revalidável (\`unstable_cache\` com tags) e memoização no cliente só onde houver custo real.
-- Operações transacionais (créditos, saldo, estoque, cotas): funções PL/pgSQL chamadas por RPC, com \`select … for update\` na linha antes de alterar, validação do saldo dentro da função e \`security definer\` com search_path fixo; nunca leia-e-grave em duas chamadas separadas.
+- Operações transacionais: funções PL/pgSQL com \`select … for update\` na linha antes de alterar, validação do saldo dentro da função e search_path fixo; nunca leia-e-grave em duas chamadas separadas. Estoque, vagas e saldo do negócio do cliente seguem o padrão de gatilhos do kit, sem \`security definer\`, para o RLS continuar valendo.
 - Segurança OWASP Top 10 aplicada por padrão (ver seção Segurança).
 
 ## Stack do projeto gerado

@@ -1,6 +1,12 @@
 import "server-only";
 import OpenAI from "openai";
 
+/** The account has no balance left: unlike a rate limit, waiting does not help. */
+export function isQuotaExhausted(err: unknown): boolean {
+  const { code, type, message } = (err ?? {}) as { code?: unknown; type?: unknown; message?: unknown };
+  return code === "insufficient_quota" || code === "credit_balance_exhausted" || type === "insufficient_quota" || /exceeded your current quota|no credits remaining/i.test(String(message ?? ""));
+}
+
 /**
  * Turns infrastructure errors into branded, actionable Portuguese messages. The raw error
  * (with provider details) is logged on the server only; the browser never sees vendor names.
@@ -8,8 +14,7 @@ import OpenAI from "openai";
 export function friendlyLlmError(err: unknown): string {
   if (err instanceof OpenAI.APIError) {
     const code = typeof err.code === "string" ? err.code : "";
-    const raw = err.message.toLowerCase();
-    if (code === "insufficient_quota" || raw.includes("exceeded your current quota")) {
+    if (isQuotaExhausted(err)) {
       return "A Engine Aetheron Core está temporariamente indisponível (capacidade do servidor esgotada). Tente novamente mais tarde.";
     }
     if (err instanceof OpenAI.AuthenticationError || err instanceof OpenAI.PermissionDeniedError) {

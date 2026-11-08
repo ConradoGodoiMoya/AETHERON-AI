@@ -1409,13 +1409,14 @@ export default async function ClientesPage({ searchParams }: { searchParams: { e
 - Não use .default, .transform, .preprocess nem z.coerce em schema de formulário: valores iniciais ficam em defaultValues do useForm.
 - defaultValues sempre com todos os campos: registro?.campo ?? "" para texto, data e relação; registro?.status ?? um valor válido para enum; registro?.valor para número.
 - O tipo do useForm é z.infer do schema.
+- revalidatePath recebe só o caminho da tela, sem query: revalidatePath("/encomendas"). A tela aberta em ?editar= é atualizada junto.
 
 ## Relações entre tabelas (o usuário escolhe por nome; ele nunca digita nem vê um id)
 - Coluna <entidade>_id é sempre um Select com as opções vindas do banco. Nunca use Input para ela.
 - Toda tabela referenciada precisa da própria tela de cadastro, para que o Select tenha opções. Pessoas do negócio (profissional, vendedor, motorista, professor) são uma tabela do domínio com nome e tela própria; nunca referencie memberships nem auth.users para isso.
 - A listagem mostra o nome do registro relacionado, nunca o id. Sem opções cadastradas, a tela mostra um link para o cadastro em vez do formulário.
 - Leia relação sempre com one(): one(a.clientes)?.nome; relação dentro de relação: one(one(m.matriculas)?.alunos)?.nome. Nunca escreva a.clientes?.nome: isso não compila.
-- O Select recebe sempre uma lista { id, nome }. Quando o nome vem de uma relação, converta antes de passar: agendamentos.map((a) => ({ id: a.id, nome: one(a.clientes)?.nome ?? "" })).
+- O Select recebe sempre uma lista { id, nome }. Quando o nome vem de uma relação, converta antes de passar: agendamentos.map((a) => ({ id: a.id, nome: one(a.clientes)?.nome ?? "" })). Quando a coluna tem outro nome (modelo, placa, descricao), converta do mesmo jeito: veiculos?.map((v) => ({ id: v.id, nome: v.modelo })). O select do Supabase não aceita "as".
 - Itens de um registro (peças de uma ordem, itens de um pedido): o formulário e a lista dos itens ficam na mesma page.tsx do registro, visíveis quando ele está aberto em ?editar=. Tudo que você escreve precisa ser alcançável por uma tela: formulário escrito é formulário usado.
 - Exemplo completo, sobre a tabela clientes acima:
 
@@ -1521,15 +1522,63 @@ const [{ data: agendamentos }, { data: clientes }] = await Promise.all([
 <Td>{formatMoney(a.valor)}</Td>
 
 ## Regra de negócio que altera saldo (estoque, vagas, saldo de conta)
-Nunca leia e depois grave na Server Action: duas pessoas ao mesmo tempo corrompem o saldo. Use uma função SQL com FOR UPDATE na migração do domínio e chame com supabase.rpc:
-create function public.baixar_estoque(p_peca_id uuid, p_quantidade integer) returns boolean language plpgsql set search_path = public as $$
+O saldo muda somente em gatilhos do banco, na mesma transação do registro que o consome. Assim, salvar o item e baixar o saldo nunca se separam, e excluir, editar ou cancelar devolvem o saldo sozinhos. A Server Action só grava o item: não altere o saldo nela e não crie RPC de baixa. Exemplo completo:
+
+-- supabase/migrations/0002_dominio.sql
+create table public.produtos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  nome text not null check (char_length(nome) between 1 and 120),
+  estoque integer not null check (estoque >= 0)
+);
+alter table public.produtos enable row level security;
+create policy produtos_select on public.produtos for select using (public.is_member(organization_id));
+create policy produtos_update on public.produtos for update using (public.is_member(organization_id));
+create table public.encomendas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  status text not null default 'pendente' check (status in ('pendente', 'entregue', 'cancelada'))
+);
+alter table public.encomendas enable row level security;
+create table public.encomenda_itens (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  encomenda_id uuid not null references public.encomendas (id) on delete cascade,
+  produto_id uuid not null references public.produtos (id) on delete restrict,
+  quantidade integer not null check (quantidade > 0),
+  estoque_baixado boolean not null default true
+);
+alter table public.encomenda_itens enable row level security;
+
+create function public.encomenda_itens_estoque() returns trigger language plpgsql set search_path = public as $$
 declare v_saldo integer;
 begin
-  select estoque into v_saldo from public.pecas where id = p_peca_id for update;
-  if v_saldo is null or v_saldo < p_quantidade then return false; end if;
-  update public.pecas set estoque = estoque - p_quantidade where id = p_peca_id;
-  return true;
+  if tg_op in ('UPDATE', 'DELETE') and old.estoque_baixado then
+    update public.produtos set estoque = estoque + old.quantidade where id = old.produto_id;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  if new.estoque_baixado then
+    select estoque into v_saldo from public.produtos where id = new.produto_id for update;
+    if v_saldo is null or v_saldo < new.quantidade then raise exception 'estoque_insuficiente'; end if;
+    update public.produtos set estoque = estoque - new.quantidade where id = new.produto_id;
+  end if;
+  return new;
 end $$;
-const { data: baixou, error } = await supabase.rpc("baixar_estoque", { p_peca_id: parsed.data.peca_id, p_quantidade: parsed.data.quantidade });
-if (error || !baixou) return fail("Estoque insuficiente.");
+create trigger encomenda_itens_estoque after insert or update or delete on public.encomenda_itens for each row execute function public.encomenda_itens_estoque();
+
+create function public.encomendas_cancelamento() returns trigger language plpgsql set search_path = public as $$
+begin
+  update public.encomenda_itens set estoque_baixado = (new.status <> 'cancelada') where encomenda_id = new.id and estoque_baixado is distinct from (new.status <> 'cancelada');
+  return new;
+end $$;
+create trigger encomendas_cancelamento after update of status on public.encomendas for each row execute function public.encomendas_cancelamento();
+
+Regras do padrão:
+- A coluna estoque_baixado não entra em schema Zod nem em formulário.
+- Os gatilhos não usam security definer: o RLS continua valendo, e um produto de outra empresa cai em estoque_insuficiente.
+- Sem status de cancelamento, omita o segundo gatilho.
+- Quando produto, quantidade e status ficam na mesma tabela (venda simples), use um único gatilho after como o acima e mais um before insert or update que faça new.estoque_baixado := new.status <> 'cancelada'; return new;
+- Na Server Action, tanto no insert e no update do item quanto no update do status do registro pai, traduza o erro: if (error) return fail(error.message.includes("estoque_insuficiente") ? "Estoque insuficiente." : "Não foi possível salvar.");
+- O formulário de itens só aparece quando o registro não está cancelado: registro && registro.status !== "cancelada".
+- A lista dos itens fica na mesma tela, com o registro aberto: nome, quantidade e excluir. <RowActions editHref={"/encomendas?editar=" + registro.id} onDelete={excluirEncomendaItem.bind(null, item.id)} />. Importar uma função sem usá-la não conta: o cliente precisa conseguir ver e excluir cada item.
 `;

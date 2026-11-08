@@ -2,7 +2,7 @@ import "server-only";
 import type OpenAI from "openai";
 import { z } from "zod";
 import { auditProject, formatDiagnostics, isSoftwareProject, MAX_HEAL_ATTEMPTS, SAVED_MARKER, validateGeneratedFile } from "@/lib/os/builder";
-import { CAD_SPEC_JSON_SCHEMA, cadFilesFromSpec, cadSpecSchema, estimateMassProperties, wantsHardware } from "@/lib/os/cad-generator";
+import { CAD_SPEC_JSON_SCHEMA, cadFilesFromSpec, cadSpecSchema, estimateMassProperties } from "@/lib/os/cad-generator";
 
 import { languageFor, OS_LIMITS, osPathSchema } from "@/lib/os/files";
 import { FIRMWARE_SPEC_JSON_SCHEMA, firmwareFilesFromSpec, firmwareSpecSchema } from "@/lib/os/firmware-generator";
@@ -11,6 +11,7 @@ import type { OsBlueprint, OsFile, OsStreamEvent } from "@/lib/os/types";
 import { getOpenAI } from "../clients";
 import { hasOpenAI, serverEnv } from "../env";
 import { checkMigrations } from "./migration-check";
+import { isQuotaExhausted } from "../llm-errors";
 import { typecheckProject, type TypeError } from "./typecheck";
 import { functionTool, MAX_COMPLETION_TOKENS } from "../model-router";
 import { buildOsUserTurn, OS_SYSTEM_PROMPT } from "./prompt";
@@ -26,6 +27,11 @@ const MIN_ROUND_MS = 20_000;
 const MAX_STALE_ROUNDS = 3;
 /** Most recent tool rounds kept in full in the prompt; older files are summarised. */
 const KEEP_FULL_ROUNDS = 2;
+/** Pause before asking again when the model is rate limited during a build. */
+const RATE_LIMIT_WAIT_MS = 15_000;
+const MAX_RATE_LIMIT_WAITS = 4;
+/** A compile error may take a few attempts, and each one rewrites a file without adding any. */
+const MAX_STALE_VERIFY_ROUNDS = 6;
 /** Repair rounds granted to a change request before it is delivered as it stands. */
 const MAX_VERIFY_REPAIR_ROUNDS = 2;
 /** Requests whose core rule moves a balance, which needs a row lock to stay correct. */
@@ -344,7 +350,8 @@ function unreachableCode(files: { path: string; content: string }[]): string[] {
   for (const file of app) {
     const exportsOf = file.path.endsWith("/actions.ts") ? [...file.content.matchAll(/^export\s+async\s+function\s+(\w+)/gm)].map((m) => m[1]) : /-form\.tsx$/.test(file.path) ? [...file.content.matchAll(/^export\s+function\s+(\w+)/gm)].map((m) => m[1]) : [];
     for (const name of exportsOf) {
-      const used = app.some((other) => other.path !== file.path && new RegExp(`\\b${name}\\b`).test(other.content));
+      // An import alone reaches nobody: only what the code does with it counts.
+      const used = app.some((other) => other.path !== file.path && new RegExp(`\\b${name}\\b`).test(other.content.replace(/^import\b[^;]*;/gm, "")));
       if (!used) out.push(`${name} (${file.path})`);
     }
   }
@@ -389,9 +396,20 @@ async function buildGaps(files: { path: string; content: string }[], screens: st
   if (unused.length > 0) gaps.push(`Tabelas que nenhuma tela usa: ${unused.join(", ")}. Crie a tela de cada uma ou use-a em uma tela existente.`);
   if (BALANCE_RULE.test(prompt)) {
     const domainSql = files.filter((f) => /^supabase\/migrations\/(?!0001_base)/.test(f.path)).map((f) => f.content).join("\n");
-    const callsRpc = files.some((f) => /^app\/.+\.tsx?$/.test(f.path) && f.content.includes(".rpc("));
-    if (!/for\s+update/i.test(domainSql.replace(/create\s+policy[^;]*;/gi, "")) || !callsRpc) {
-      gaps.push("Regra de saldo do pedido (estoque, vagas ou saldo): crie a função SQL com FOR UPDATE na migração e chame com supabase.rpc na Server Action, como no exemplo.");
+    const code = files.filter((f) => /^app\/.+\.tsx?$/.test(f.path)).map((f) => f.content).join("\n");
+    const hasLock = /for\s+update/i.test(domainSql.replace(/create\s+policy[^;]*;/gi, ""));
+    const returnsOnDelete = /create\s+trigger[^;]*\bafter\b[^;]*\bdelete\b[^;]*;/i.test(domainSql);
+    if (!hasLock || !returnsOnDelete) {
+      gaps.push("Regra de saldo do pedido (estoque, vagas ou saldo): crie na migração os gatilhos after insert or update or delete com FOR UPDATE, como no exemplo. A baixa, a devolução ao excluir e o cancelamento acontecem neles.");
+    }
+    const consuming = [...domainSql.matchAll(/create\s+trigger[^;]*?\bafter\b[^;]*?\bdelete\b[^;]*?\bon\s+(?:public\.)?"?(\w+)"?/gi)].map((m) => m[1]);
+    const noDelete = consuming.filter((t) => !new RegExp(`\\.from\\(\\s*["'\`]${t}["'\`]\\s*\\)\\s*\\.delete\\(`).test(code));
+    if (noDelete.length > 0) {
+      gaps.push(`Registros que consomem saldo sem como excluir: ${noDelete.join(", ")}. Crie a ação de excluir e mostre a lista com RowActions, como no exemplo.`);
+    }
+    const untranslated = [...domainSql.matchAll(/raise\s+exception\s+'(\w+)'/gi)].map((m) => m[1]).filter((name) => !code.includes(name));
+    if (untranslated.length > 0) {
+      gaps.push(`Erros do banco sem mensagem para o usuário: ${[...new Set(untranslated)].join(", ")}. Traduza na Server Action com error.message.includes(...), como no exemplo.`);
     }
   }
   // Only a structurally complete project is worth compiling and migrating.
@@ -437,9 +455,7 @@ async function* streamOpenAIBuild(input: OsRunInput): AsyncGenerator<OsStreamEve
   const hardwareHint =
     input.workspace === "hardware"
       ? "\n\n<modo>Divisão de Robótica: o entregável é o hardware. Chame set_cad_spec (estrutura, fixadores M3/M4, folgas, componentes com massa) e set_firmware_spec quando houver eletrônica. Gere software web apenas se o pedido solicitar explicitamente.</modo>"
-      : wantsHardware(input.prompt)
-        ? "\n\n<observacao>O pedido envolve hardware físico: além do software, chame set_cad_spec com a carcaça/estrutura.</observacao>"
-        : "";
+      : "\n\n<modo>Divisão de SaaS: entregue somente software. Não gere carcaça nem CAD; se o cliente pedir um produto físico, oriente-o a usar Criar Robôs.</modo>";
   const continuationHint = continuing
     ? "\n\n<continuacao>A construção foi interrompida por limite de tempo e os arquivos acima já estão salvos. Não recomece: continue escrevendo o que falta, sem reescrever o que já existe.</continuacao>"
     : "";
@@ -458,6 +474,7 @@ async function* streamOpenAIBuild(input: OsRunInput): AsyncGenerator<OsStreamEve
   let appName: string | undefined;
   let auditRoundUsed = false;
   let verifyRepairRounds = 0;
+  let rateLimitWaits = 0;
   let staleRounds = 0;
   const verifier = createVerifier();
 
@@ -495,20 +512,30 @@ async function* streamOpenAIBuild(input: OsRunInput): AsyncGenerator<OsStreamEve
     const errorsBefore = verifier.current().length;
     const mustBuild = buildMode && (before.length === 0 || gapsBefore.length > 0);
 
-    const stream = await client.chat.completions.create(
+    const stream = await client.chat.completions
+      .create(
       {
         model: serverEnv.models.deep,
         // Low temperature for code; targeted fixes of reported errors even lower.
         temperature: input.errors.length > 0 ? 0.1 : 0.2,
         max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages,
-        tools: TOOLS,
+        tools: input.workspace === "hardware" ? TOOLS : TOOLS.filter((t) => t.function.name !== "set_cad_spec"),
         tool_choice: mustBuild ? "required" : "auto",
         parallel_tool_calls: true,
         stream: true,
       },
       { signal: input.signal },
-    );
+      )
+      .catch((err: unknown) => {
+        // A busy moment must not end a build halfway: wait and try again while the time budget lasts.
+        if (buildMode && (err as { status?: number }).status === 429 && !isQuotaExhausted(err) && rateLimitWaits++ < MAX_RATE_LIMIT_WAITS) return null;
+        throw err;
+      });
+    if (!stream) {
+      await sleep(RATE_LIMIT_WAIT_MS);
+      continue;
+    }
 
     const calls = new Map<number, PendingCall>();
     let roundText = "";
@@ -671,7 +698,7 @@ async function* streamOpenAIBuild(input: OsRunInput): AsyncGenerator<OsStreamEve
       if (failing) yield* healEvents(verifier.current(), round + 1);
       const progressed = after.length > before.length || gaps.length < gapsBefore.length || (failing && verifier.current().length < errorsBefore);
       staleRounds = progressed ? 0 : staleRounds + 1;
-      if (staleRounds >= MAX_STALE_ROUNDS) break;
+      if (staleRounds >= (failing ? MAX_STALE_VERIFY_ROUNDS : MAX_STALE_ROUNDS)) break;
       if (gaps.length > 0) {
         messages.push({ role: "user", content: pendingMessage(after, gaps) });
       } else {
@@ -700,7 +727,7 @@ async function* streamTemplate(input: OsRunInput): AsyncGenerator<OsStreamEvent>
     await sleep(20);
   }
 
-  if (input.errors.length === 0 && (input.workspace === "hardware" || wantsHardware(input.prompt))) {
+  if (input.errors.length === 0 && input.workspace === "hardware") {
     // Hardware request: stream the reference rover chassis through the real CAD pipeline.
     const spec = cadSpecSchema.parse(buildRoverCadSpec());
     const firmware = firmwareSpecSchema.parse(buildRoverFirmwareSpec());
