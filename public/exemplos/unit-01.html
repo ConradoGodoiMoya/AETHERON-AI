@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aetheron Unit-01 · Exemplo de projeto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ficha técnica de laboratório — precisa, limpa, com um toque de orgulho de produto
+   IDEA: a página se comporta como a bancada de montagem da Aetheron: o robô no centro, abrindo a carcaça
+   PICTURE: Unit-01 em SVG, com visor que sobe e pétalas laterais que abrem revelando o hardware real
+   COLOUR and TYPE: branco-estúdio + grafite + ciano do "pulso" Aetheron; Sora para títulos, Inter para texto
+   LAYOUT: palco do robô em faixa grafite no topo, depois seções em coluna com tabela, código e prompt */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f3,#101215);--ink:light-dark(#1d2025,#eceef0);--mute:light-dark(#5d636c,#9aa1aa);
+--card:light-dark(#ffffff,#181b20);--line:light-dark(#dde0e3,#2a2e35);
+--stage:#1b1e23;--shell:#f2f3f1;--shell2:#d9dcdf;--cy:#18c3dc;--cyd:light-dark(#007f93,#4fd8ec)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Sora,Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:clamp(26px,3.6vw,38px);font-weight:800;margin-bottom:14px}
+h3{font-size:19px;font-weight:600;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+
+/* hero */
+.hero{background:var(--stage);color:#eef1f3}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(38px,5.4vw,58px);font-weight:800}
+.hero .sub{color:#b9c0c8;font-size:17px;margin-top:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 24px}
+.chip{border:1px solid #3a3f47;border-radius:99px;padding:5px 12px;font-size:14px;color:#d6dbe0;white-space:nowrap}
+.btn{font:600 16px Inter,sans-serif;min-height:46px;padding:0 22px;border-radius:12px;border:0;background:var(--cy);color:#06262c;cursor:pointer}
+.btn:focus-visible,.copy:focus-visible,nav a:focus-visible{outline:3px solid var(--cy);outline-offset:3px}
+.fig{position:relative;min-height:400px;aspect-ratio:480/440}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.note{font-size:13px;color:#8d949c;margin-top:12px}
+
+/* robot motion */
+.petal,.visor{transition:transform .9s cubic-bezier(.6,0,.2,1)}
+.petal{transform-box:view-box}
+#pl{transform-origin:178px 222px}#pr{transform-origin:302px 222px}
+.open #pl{transform:rotate(-38deg) translate(-14px,0)}
+.open #pr{transform:rotate(38deg) translate(14px,0)}
+.open .visor{transform:translateY(-78px)}
+.tag{opacity:0;transition:opacity .4s .6s}
+.open .tag{opacity:1}
+.tag text{font:500 13px Inter,sans-serif;fill:#d9dee3}
+@media (prefers-reduced-motion:reduce){.petal,.visor,.tag{transition:none}}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:6px max(5vw,16px)}
+nav a{color:var(--ink);text-decoration:none;font-weight:500;font-size:15px;padding:10px 12px;border-radius:8px;white-space:nowrap}
+nav a:hover{background:var(--line)}
+@media (max-width:900px){nav{position:static}}
+
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;margin-top:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.card h3{margin-top:0}
+.card p:last-child{margin-bottom:0}
+.lead{font-size:18px}
+
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}
+th{font-family:Sora,sans-serif;font-weight:600;font-size:14px;background:light-dark(#eceef0,#1f2329)}
+td:first-child{font-weight:600;white-space:nowrap}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px;margin:22px 0}
+.stat div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.stat b{display:block;font:800 clamp(26px,3vw,34px) Sora,sans-serif;color:var(--cyd);white-space:nowrap}
+.stat span{font-size:14px;color:var(--mute)}
+ul.warn{margin:8px 0 0;padding-left:20px}ul.warn li{margin-bottom:6px}
+
+.codebox{position:relative;margin-top:14px}
+pre{background:#15181c;color:#dfe5ea;border-radius:14px;padding:20px;font:14px/1.55 "JetBrains Mono",monospace;margin:0;border:1px solid #2a2e35}
+pre .c{color:#7f8a95}pre .k{color:#58d6ea}pre .a{color:#ffd37a;font-weight:500}
+.copy{position:absolute;top:10px;right:10px;font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #3a3f47;background:#22262c;color:#e8ecef;cursor:pointer}
+.prompt{background:var(--card);border:1px solid var(--line);border-left:0;border-radius:14px;padding:20px 22px;padding-top:60px;font-size:15px;position:relative}
+.prompt .copy{background:var(--cy);color:#06262c;border:0}
+ol.next{padding-left:22px}ol.next li{margin-bottom:12px}
+.cta{background:var(--stage);color:#eef1f3;text-align:center}
+.cta p{margin:10px auto 0;color:#b9c0c8}
+.cta .btn{display:inline-flex;align-items:center;margin-top:22px;text-decoration:none}
+.back{display:inline-block;color:#9fe9f5;text-decoration:none;font-weight:500;margin-bottom:18px;padding:8px 0}
+footer{padding:22px max(5vw,16px);font-size:13px;color:var(--mute);text-align:center}
+
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.fig{min-height:0}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:calc(8em + 14px);text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-weight:500}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <a class="back" href="/robotics">← Criar Robôs na Aetheron</a>
+      <h1>Aetheron Unit-01 "Núcleo"</h1>
+      <p class="sub">Robô assistente de mesa com 14 cm de altura. Ele te segue com o olhar, reage quando você chega perto e mostra o que sente na tela-olho. É feito com peças reais e um código que você mesmo pode editar.</p>
+      <div class="chips"><span class="chip">Raspberry Pi Zero 2 W</span><span class="chip">2 eixos de pescoço</span><span class="chip">~5 h de bateria</span><span class="chip">Python editável</span></div>
+      <button class="btn" id="toggle" aria-pressed="false">Abrir carcaça</button>
+      <p class="note">Toque no botão para ver a abertura futurista e o hardware por dentro.</p>
+    </div>
+    <div class="fig" id="stage">
+      <svg viewBox="0 0 480 440" role="img" aria-label="Robô Unit-01 com carcaça que abre mostrando o hardware">
+        <defs>
+          <radialGradient id="glow"><stop offset="0" stop-color="#18c3dc" stop-opacity=".55"/><stop offset="1" stop-color="#18c3dc" stop-opacity="0"/></radialGradient>
+          <linearGradient id="sh" x1="0" x2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eceeed"/><stop offset="1" stop-color="#c9cdd1"/></linearGradient>
+          <linearGradient id="base" x1="0" x2="1"><stop offset="0" stop-color="#f5f6f5"/><stop offset=".55" stop-color="#e3e6e7"/><stop offset="1" stop-color="#b9bec3"/></linearGradient>
+          <linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f7a4c"/><stop offset="1" stop-color="#145a37"/></linearGradient>
+        </defs>
+        <!-- pedestal -->
+        <ellipse cx="240" cy="408" rx="170" ry="22" fill="#111317"/>
+        <ellipse cx="240" cy="404" rx="150" ry="16" fill="none" stroke="#18c3dc" stroke-opacity=".35" stroke-width="2"/>
+        <!-- base -->
+        <path d="M160 285 v95 a80 18 0 0 0 160 0 v-95 z" fill="url(#base)"/>
+        <ellipse cx="240" cy="285" rx="80" ry="18" fill="#f7f8f7"/>
+        <rect x="160" y="318" width="160" height="10" fill="#2b2f35"/>
+        <g fill="#18c3dc"><circle cx="176" cy="372" r="3"/><circle cx="196" cy="378" r="3"/><circle cx="218" cy="381" r="3"/><circle cx="240" cy="382" r="3"/><circle cx="262" cy="381" r="3"/><circle cx="284" cy="378" r="3"/><circle cx="304" cy="372" r="3"/></g>
+        <!-- neck + servos -->
+        <rect x="222" y="232" width="36" height="56" rx="6" fill="#2b2f35"/>
+        <rect x="214" y="250" width="52" height="22" rx="4" fill="#1d5fa8"/>
+        <circle cx="240" cy="261" r="6" fill="#d9dde1"/>
+        <!-- interior of head (visible when open) -->
+        <g>
+          <path d="M240 72 C190 72 150 104 150 152 C150 200 190 230 240 230 C290 230 330 200 330 152 C330 104 290 72 240 72 Z" fill="#2a2e34"/>
+          <rect x="176" y="162" width="128" height="52" rx="6" fill="url(#pcb)"/>
+          <g fill="#0d0f12"><rect x="222" y="176" width="34" height="24" rx="2"/></g>
+          <g fill="#d4a63a"><rect x="182" y="166" width="4" height="4"/><rect x="190" y="166" width="4" height="4"/><rect x="198" y="166" width="4" height="4"/><rect x="206" y="166" width="4" height="4"/><rect x="214" y="166" width="4" height="4"/></g>
+          <rect x="226" y="108" width="28" height="28" rx="4" fill="#15181c"/>
+          <circle cx="240" cy="122" r="9" fill="#0a0b0d" stroke="#5b6470" stroke-width="2"/>
+          <circle cx="237" cy="119" r="3" fill="#6fd6e6"/>
+          <path d="M234 136 v26 M240 136 v26 M246 136 v26" stroke="#d4a63a" stroke-width="3"/>
+          <rect x="268" y="112" width="30" height="14" rx="3" fill="#7a2c8c"/>
+          <path d="M190 120 q-10 30 10 42" stroke="#e84a3c" stroke-width="2.5" fill="none"/>
+          <path d="M196 120 q-10 30 10 42" stroke="#222" stroke-width="2.5" fill="none"/>
+        </g>
+        <!-- petals -->
+        <path id="pl" class="petal" d="M240 72 C190 72 150 104 150 152 C150 200 190 230 240 230 Z" fill="url(#sh)"/>
+        <path id="pr" class="petal" d="M240 72 C290 72 330 104 330 152 C330 200 290 230 240 230 Z" fill="url(#sh)"/>
+        <!-- visor -->
+        <g class="visor">
+          <rect x="188" y="112" width="104" height="80" rx="40" fill="#14171b"/>
+          <circle cx="240" cy="152" r="46" fill="url(#glow)"/>
+          <circle cx="240" cy="152" r="28" fill="#0b1a1e" stroke="#18c3dc" stroke-width="4"/>
+          <circle cx="240" cy="152" r="11" fill="#18c3dc"/>
+          <circle cx="234" cy="146" r="4" fill="#e9fbff"/>
+        </g>
+        <!-- labels -->
+        <g class="tag">
+          <path d="M226 122 H90" stroke="#18c3dc" stroke-width="1.5"/><circle cx="226" cy="122" r="3" fill="#18c3dc"/>
+          <text x="20" y="117">Câmera 3</text>
+          <path d="M300 190 H380" stroke="#18c3dc" stroke-width="1.5"/><circle cx="300" cy="190" r="3" fill="#18c3dc"/>
+          <text x="384" y="194">Pi Zero 2 W</text>
+          <path d="M214 261 H90" stroke="#18c3dc" stroke-width="1.5"/><circle cx="214" cy="261" r="3" fill="#18c3dc"/>
+          <text x="20" y="256">Servos</text>
+          <text x="20" y="275" style="font-size:12px;fill:#9aa1aa">MG90S</text>
+          <path d="M320 350 H380" stroke="#18c3dc" stroke-width="1.5"/><circle cx="320" cy="350" r="3" fill="#18c3dc"/>
+          <text x="384" y="346">Bateria 2S</text>
+          <text x="384" y="362" style="font-size:12px;fill:#9aa1aa">2× 18650</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+  <a href="#conceito">Conceito</a><a href="#carcaca">Carcaça</a><a href="#hardware">Hardware</a><a href="#software">Software</a><a href="#cena">Cena 3D</a><a href="#personalizar">Personalizar</a>
+</div></nav>
+
+<main>
+<section class="band" id="conceito"><div class="wrap">
+  <h2>Conceito e viabilidade</h2>
+  <p class="lead">É o robô-mascote da Aetheron: um companheiro de mesa que parece de ficção científica, mas é montado só com peças que você compra hoje.</p>
+  <div class="grid2">
+    <div class="card"><h3>Morfologia</h3><p>Cabeça em cápsula com tela redonda (o olho), pescoço com 2 eixos (gira e inclina) e base cilíndrica.</p></div>
+    <div class="card"><h3>Função</h3><p>Seguir você com o olhar, reagir quando você chega perto, mostrar expressões e responder a toques.</p></div>
+    <div class="card"><h3>Ambiente</h3><p>Mesa ou escrivaninha, sempre em lugar fechado.</p></div>
+    <div class="card"><h3>Ficção → realidade</h3><p>A "consciência de IA" é um detector de rostos com OpenCV mais uma máquina de estados de humor. As duas coisas rodam numa placa barata.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="carcaca"><div class="wrap">
+  <h2>Carcaça 3D com abertura futurista</h2>
+  <div class="grid2">
+    <div class="card"><h3>Visual</h3><p>Cápsula branca fosca com faixa grafite, tela redonda como olho e anel de LED ciano na base (o "pulso" Aetheron). Linhas suaves, sem cantos vivos.</p></div>
+    <div class="card"><h3>Hardware por dentro</h3><p>A base tem 70 mm de diâmetro e guarda a bateria, a placa e o regulador. A cabeça guarda a tela, a câmera e o sensor de distância. As peças ficam a 2 mm das paredes e são presas com parafusos M2.5 em insertos de latão. A ventilação sai por fendas na traseira e os cabos passam por um tubo de 8 mm no pescoço. Impressão em PETG, com parede de 2 mm.</p></div>
+    <div class="card"><h3>Como abre</h3><p>Um micro servo SG90 ergue o visor frontal. Depois as laterais da cabeça abrem como pétalas, girando em pinos M3 e fechando presas por ímãs de neodímio 6×3 mm. A base tem um painel traseiro magnético que expõe a bateria.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="hardware"><div class="wrap">
+  <h2>Hardware com peças reais</h2>
+  <table class="stack">
+    <thead><tr><th>Categoria</th><th>Peça real</th><th>Função</th><th>Onde fica</th></tr></thead>
+    <tbody id="hw"></tbody>
+  </table>
+  <div class="stat">
+    <div><b>~22 Wh</b><span>bateria 2S (7,4 V, 3000 mAh)</span></div>
+    <div><b>3–4 W</b><span>consumo médio</span></div>
+    <div><b>~5 h</b><span>autonomia estimada</span></div>
+    <div><b>5 V / 5 A</b><span>UBEC (picos de 0,5 A por servo)</span></div>
+  </div>
+  <h3>Cuidados de montagem</h3>
+  <ul class="warn">
+    <li>Ligue o terra (GND) dos servos no mesmo terra do Pi.</li>
+    <li>Nunca alimente os servos pelo pino de 5 V do Pi: use o UBEC.</li>
+    <li>Coloque um fusível de 3 A na saída da bateria e use BMS 2S nas células 18650.</li>
+  </ul>
+</div></section>
+
+<section class="band" id="software"><div class="wrap">
+  <h2>Software modular e editável</h2>
+  <p>O código é dividido em blocos: <b>Configuração → Sensores → Movimento → Comportamentos → Segurança</b>. Você pode mexer num bloco sem quebrar os outros. Procure as linhas <code># ALTERE AQUI</code>.</p>
+  <div class="grid2" id="params"></div>
+  <div class="codebox">
+    <button class="copy" data-target="code">Copiar código</button>
+<pre id="code"><span class="c"># aetheron_unit01.py — v1.0</span>
+<span class="k">import</span> time
+<span class="k">from</span> adafruit_servokit <span class="k">import</span> ServoKit
+<span class="k">import</span> board, busio, adafruit_vl53l0x
+
+<span class="c"># ===== 1. CONFIGURAÇÃO =====</span>  <span class="a"># ALTERE AQUI</span>
+VELOCIDADE = 2.0        <span class="c"># graus por ciclo (maior = mais rápido)</span>
+LIMITE_GIRO = (30, 150) <span class="c"># ângulo mín/máx do pescoço</span>
+DIST_PERTO_MM = 300     <span class="c"># abaixo disso o robô "fica feliz"</span>
+DIST_SUSTO_MM = 80      <span class="c"># abaixo disso ele "se assusta"</span>
+MODO = "curioso"        <span class="c"># "curioso", "timido" ou "dormindo"</span>
+
+<span class="c"># ===== 2. SENSORES =====</span>
+i2c = busio.I2C(board.SCL, board.SDA)
+distancia = adafruit_vl53l0x.VL53L0X(i2c)
+<span class="k">def</span> ler_distancia():
+    <span class="k">return</span> distancia.range  <span class="c"># em mm</span>
+
+<span class="c"># ===== 3. MOVIMENTO =====</span>
+kit = ServoKit(channels=16)
+GIRO, INCLINA = 0, 1
+angulo = 90
+<span class="k">def</span> mover_para(alvo):
+    <span class="k">global</span> angulo
+    alvo = max(LIMITE_GIRO[0], min(LIMITE_GIRO[1], alvo))
+    passo = VELOCIDADE <span class="k">if</span> alvo &gt; angulo <span class="k">else</span> -VELOCIDADE
+    <span class="k">if</span> abs(alvo - angulo) &gt; VELOCIDADE:
+        angulo += passo
+    kit.servo[GIRO].angle = angulo
+
+<span class="c"># ===== 4. COMPORTAMENTOS =====</span>  <span class="a"># ALTERE AQUI</span>
+<span class="k">def</span> decidir(dist):
+    <span class="k">if</span> MODO == "dormindo":
+        <span class="k">return</span> 90, "dormindo"
+    <span class="k">if</span> dist &lt; DIST_SUSTO_MM:
+        <span class="k">return</span> (150 <span class="k">if</span> MODO == "timido" <span class="k">else</span> 60), "assustado"
+    <span class="k">if</span> dist &lt; DIST_PERTO_MM:
+        <span class="k">return</span> 90, "feliz"
+    lado = 1 <span class="k">if</span> (time.time() % 6) &lt; 3 <span class="k">else</span> -1
+    <span class="k">return</span> 90 + 40 * lado, "procurando"
+
+<span class="c"># ===== 5. SEGURANÇA / FAIL-SAFE =====</span>
+<span class="k">def</span> seguro():
+    <span class="k">try</span>:
+        <span class="k">return</span> ler_distancia() <span class="k">is not</span> None
+    <span class="k">except</span> Exception:
+        kit.servo[GIRO].angle = 90  <span class="c"># volta ao centro se um sensor falhar</span>
+        <span class="k">return</span> False
+
+<span class="c"># ===== LOOP PRINCIPAL =====</span>
+<span class="k">while</span> True:
+    <span class="k">if</span> seguro():
+        alvo, humor = decidir(ler_distancia())
+        mover_para(alvo)
+        print("Humor:", humor)
+    time.sleep(0.03)</pre>
+  </div>
+</div></section>
+
+<section class="band" id="cena"><div class="wrap">
+  <h2>Cena 3D futurista</h2>
+  <p>O Núcleo aparece num pedestal hexagonal flutuando numa estação escura, com um holograma ciano em volta. O visor está erguido e as pétalas laterais estão abertas, mostrando a câmera, a tela, o cabo flat dourado e o Pi Zero brilhando na base aberta.</p>
+  <h3>Prompt de imagem / 3D (inglês)</h3>
+  <div class="prompt">
+    <button class="copy" data-target="ptext">Copiar prompt</button>
+    <span id="ptext">Small desktop companion robot, 14cm tall, smooth matte white capsule-shaped head with graphite band, round 1.28-inch display as a single glowing cyan eye, head shell split open like two petals on hinge pins, front visor slid upward, exposing real internal hardware: Raspberry Pi Zero 2 W, Pi Camera Module 3 with gold flex ribbon cable, two MG90S metal-gear servos in the neck, PCA9685 servo board, two 18650 Li-ion cells with BMS in the cylindrical base, neatly routed JST wires, brass heat-set inserts, WS2812B LED ring glowing cyan around the base. Displayed on a floating hexagonal pedestal in a dark futuristic sci-fi lab, holographic exploded-view lines, soft rim lighting, studio product render, octane, 8k, ultra-detailed, photorealistic.</span>
+  </div>
+</div></section>
+
+<section class="band" id="personalizar"><div class="wrap">
+  <h2>Como personalizar</h2>
+  <ol class="next">
+    <li><b>Trocar a abertura:</b> por exemplo, uma cabeça que se divide em camadas, como uma cebola holográfica, ou uma tampa que gira e sobe em espiral.</li>
+    <li><b>Mudar o custo:</b> deixar mais barato (ESP32-S3 com câmera no lugar do Pi) ou mais potente (Raspberry Pi 5 com IA de voz e rodas).</li>
+    <li><b>Criar um modo novo:</b> por exemplo, um modo "guarda", que acende o LED vermelho e grava quando alguém se aproxima da sua mesa.</li>
+  </ol>
+</div></section>
+
+<section class="band cta"><div class="wrap">
+  <h2>Qual robô você quer criar?</h2>
+  <p>Na Aetheron, qualquer ideia vira uma v1.0 com carcaça, peças reais e código: um cachorro-robô, um mini mecha ou até um robô que faz pastel.</p>
+  <a class="btn" href="/robotics">Criar meu robô</a>
+</div></section>
+</main>
+
+<footer>Aetheron · Projeto de demonstração Unit-01 v1.0 · Autonomia e consumo são estimativas.</footer>
+
+<script>
+{
+const hw=[
+["Computação","Raspberry Pi Zero 2 W","Cérebro, roda o Python","Base"],
+["Visão","Raspberry Pi Camera Module 3","Detectar rostos","Cabeça, atrás do olho"],
+["Display","Tela redonda GC9A01 1,28\" (SPI)","Olho e expressões","Frente da cabeça"],
+["Atuação","2× servo MG90S (engrenagem metálica)","Pescoço: girar e inclinar","Pescoço"],
+["Atuação","1× micro servo SG90","Abrir o visor","Topo da cabeça"],
+["Driver","PCA9685 (I2C, 16 canais)","Controlar os servos","Base"],
+["Sensores","VL53L0X (distância) + MPU-6050 (IMU)","Perceber aproximação e detectar queda","Testa / base"],
+["Toque","TTP223 capacitivo","Receber \"carinho\"","Topo da cabeça"],
+["LEDs","Anel WS2812B de 12 LEDs","Mostrar o humor","Borda da base"],
+["Energia","2× 18650 3000 mAh (2S) + BMS 2S","Bateria","Base"],
+["Regulador","UBEC 5 V / 5 A","Alimentar o Pi e os servos","Base"],
+["Conectores","JST-XH (sinais) + XT30 (bateria)","Fiação removível","—"]];
+document.getElementById('hw').innerHTML=hw.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('');
+
+const params=[
+["VELOCIDADE","Quão rápido o pescoço gira."],
+["LIMITE_GIRO","Até onde ele vira para cada lado."],
+["DIST_PERTO / DIST_SUSTO","A distância em que ele fica feliz ou se assusta."],
+["MODO","A personalidade: curioso, tímido ou dormindo."],
+["decidir()","As regras de comportamento: crie reações novas aqui."]];
+document.getElementById('params').innerHTML=params.map(p=>'<div class="card"><h3><code>'+p[0]+'</code></h3><p>'+p[1]+'</p></div>').join('');
+
+const stage=document.getElementById('stage'),btn=document.getElementById('toggle');
+btn.addEventListener('click',()=>{const o=stage.classList.toggle('open');btn.textContent=o?'Fechar carcaça':'Abrir carcaça';btn.setAttribute('aria-pressed',o)});
+
+for(const b of document.querySelectorAll('.copy')){
+  b.addEventListener('click',async()=>{
+    const t=document.getElementById(b.dataset.target).innerText,old=b.textContent;
+    try{await navigator.clipboard.writeText(t);b.textContent='Copiado!'}catch(e){b.textContent='Selecione e copie'}
+    setTimeout(()=>b.textContent=old,1800);
+  });
+}
+}
+</script>
+</body>
+</html>

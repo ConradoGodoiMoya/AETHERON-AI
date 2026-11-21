@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { Bot, CircuitBoard, Plus } from "lucide-react";
+import { Bot, CircuitBoard, Plus, Sparkles } from "lucide-react";
 import { OsChat } from "@/components/os/OsChat";
 import { OsFiles } from "@/components/os/OsFiles";
 import { AppHeader } from "@/components/shell/AppHeader";
@@ -38,6 +38,10 @@ export function RoboticsShell() {
         actions={
           <>
             <StatusPill status={status} />
+            <a href="/exemplos/unit-01.html" className="btn-ghost text-cyan-200" title="Projeto de exemplo: robô de mesa Unit-01">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Exemplo: Unit-01</span>
+            </a>
             <Link href="/robotics/bench" className="btn-ghost text-amber-200" title="Bancada de simulação com 1.500+ componentes">
               <CircuitBoard className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Bancada de simulação</span>
