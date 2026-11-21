@@ -14,7 +14,7 @@ import { checkMigrations } from "./migration-check";
 import { isQuotaExhausted } from "../llm-errors";
 import { typecheckProject, type TypeError } from "./typecheck";
 import { functionTool, MAX_COMPLETION_TOKENS } from "../model-router";
-import { buildOsUserTurn, OS_SYSTEM_PROMPT } from "./prompt";
+import { buildOsUserTurn, OS_SYSTEM_PROMPT, ROBOTICS_SYSTEM_PROMPT } from "./prompt";
 import { buildRoverCadSpec, buildRoverFirmwareSpec, buildTemplateProject } from "./template";
 
 // gpt-4o writes at most ~16k tokens per turn, so large projects take more tool rounds.
@@ -454,13 +454,13 @@ async function* streamOpenAIBuild(input: OsRunInput): AsyncGenerator<OsStreamEve
   const buildMode = input.workspace === "saas" && input.errors.length === 0 && (input.files.length === 0 || continuing);
   const hardwareHint =
     input.workspace === "hardware"
-      ? "\n\n<modo>Divisão de Robótica: o entregável é o hardware. Chame set_cad_spec (estrutura, fixadores M3/M4, folgas, componentes com massa) e set_firmware_spec quando houver eletrônica. Gere software web apenas se o pedido solicitar explicitamente.</modo>"
+      ? "\n\n<modo>Divisão de Robótica: aceite qualquer ideia de robô e entregue a v1.0 completa. Chame set_cad_spec (carcaça com abertura futurista, fixadores M3/M4, folgas, componentes reais com massa), set_firmware_spec quando houver eletrônica, e escreva docs/PROJETO.md (as 6 seções) e software/robo.py (com # ALTERE AQUI). Gere software web apenas se o pedido solicitar explicitamente.</modo>"
       : "\n\n<modo>Divisão de SaaS: entregue somente software. Não gere carcaça nem CAD; se o cliente pedir um produto físico, oriente-o a usar Criar Robôs.</modo>";
   const continuationHint = continuing
     ? "\n\n<continuacao>A construção foi interrompida por limite de tempo e os arquivos acima já estão salvos. Não recomece: continue escrevendo o que falta, sem reescrever o que já existe.</continuacao>"
     : "";
   const messages: ChatMessage[] = [
-    { role: "system", content: OS_SYSTEM_PROMPT },
+    { role: "system", content: input.workspace === "hardware" ? `${OS_SYSTEM_PROMPT}\n\n${ROBOTICS_SYSTEM_PROMPT}` : OS_SYSTEM_PROMPT },
     ...input.history.slice(-8).map((m) => ({ role: m.role, content: m.content })),
     // The kit is described in the system prompt; only the domain files need to be sent back.
     { role: "user", content: buildOsUserTurn(input.prompt, buildMode ? input.files.filter((f) => !SAAS_KIT_PATHS.has(f.path) || KIT_EDITABLE.has(f.path)) : input.files, input.errors) + hardwareHint + continuationHint },

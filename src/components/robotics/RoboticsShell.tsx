@@ -12,10 +12,11 @@ import { useOs, useOsApi } from "@/lib/store/os";
 import { HardwareStage } from "./HardwareStage";
 
 const ROBOT_IDEAS = [
-  "Robô seguidor de linha com ESP32, 2 motores N20, driver TB6612 e 5 sensores IR",
+  "Robô assistente de mesa que me segue com o olhar, com tela-olho e carcaça que abre como pétalas",
+  "Cachorro-robô de 4 patas com servos, câmera e carcaça futurista que abre nas costas",
+  "Mini mecha de 40 cm com braços articulados e cockpit que abre mostrando a eletrônica",
   "Rover explorador 4x4 com câmera, bateria 2x18650 e telemetria MQTT",
   "Braço robótico de 4 eixos com servos MG996R e base giratória",
-  "Gabinete IP54 para sensor ambiental com ESP32 e display OLED",
 ];
 
 /** Divisão 3 — Robótica & Hardware: CAD 3D em destaque, firmware e arquivos de fabricação. */
@@ -53,7 +54,7 @@ export function RoboticsShell() {
           title="Engenharia de Robôs"
           icon={Bot}
           ideas={ROBOT_IDEAS}
-          intro="Descreva o robô ou dispositivo. Eu projeto a carcaça em CAD (fixadores M3/M4, folgas de impressão, centro de massa) e gero o firmware ESP32 com parada de emergência e comunicação redundante."
+          intro="Peça o robô que quiser, por mais maluca que seja a ideia. Eu entrego a v1.0 completa: carcaça 3D com abertura futurista, lista de peças reais com fiação e autonomia, software modular para você editar e o prompt da cena 3D."
           placeholder="Quero um robô que…"
         />
         <HardwareStage />
